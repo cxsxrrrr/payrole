@@ -31,7 +31,7 @@ SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-*agf=^&7rgql%*7^21^ld&kxs3
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv('DEBUG', 'True') == 'True'
 
-ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
+ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1,payrole.89.33.6.11.nip.io').split(',')
 
 
 # Application definition
@@ -173,7 +173,7 @@ RESEND_API_KEY = os.getenv('RESEND_API_KEY', '')
 RESEND_FROM = os.getenv('RESEND_FROM', 'Payrole <onboarding@resend.dev>')
 
 # Clerk (auth)
-CLERK_JWT_ISSUER = os.getenv('CLERK_JWT_ISSUER', 'https://payrole.clerk.accounts.dev')
+CLERK_JWT_ISSUER = os.getenv('CLERK_JWT_ISSUER', 'https://awaited-lizard-6665.clerk.accounts.dev')
 CLERK_SECRET_KEY = os.getenv('CLERK_SECRET_KEY', '')
 
 # Celery

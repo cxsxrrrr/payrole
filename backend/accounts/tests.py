@@ -217,6 +217,108 @@ class CalendarAndEmailTests(APITestCase):
         post_mock.assert_not_called()
 
 
+class LedgerBalanceTests(APITestCase):
+    """El saldo de la cuenta refleja cada movimiento al instante."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='u6', email='u6@test.com', password='S3gura#123')
+        self.client.force_authenticate(user=self.user)
+        self.account = self.user.accounts.create(name='Banco', account_type='bank', currency='USD', balance=Decimal('1000'))
+        self.method = PaymentMethod.objects.create(user=self.user, method_type='card', name='Visa', is_default=True)
+
+    def tx(self, ttype, amount, state='completed'):
+        res = self.client.post(reverse('transaction-list'), {
+            'transaction_type': ttype,
+            'amount': str(amount),
+            'description': 'Prueba',
+            'date': timezone.now().isoformat(),
+            'status': state,
+            'account': self.account.id,
+        }, format='json')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
+        return res.data['id']
+
+    def balance(self):
+        self.account.refresh_from_db()
+        return self.account.balance
+
+    def test_income_and_expense_reflect_instantly(self):
+        self.tx('income', '500')
+        self.assertEqual(self.balance(), Decimal('1500'))
+        self.tx('expense', '200')
+        self.assertEqual(self.balance(), Decimal('1300'))
+
+    def test_pending_income_does_not_move_until_paid(self):
+        tid = self.tx('income', '1000', state='pending')
+        self.assertEqual(self.balance(), Decimal('1000'))
+
+        res = self.client.post(reverse('transaction-partial-payments', args=[tid]), {'amount': '400'}, format='json')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(float(res.data['transaction']['remaining']), 600.0)
+        self.assertEqual(self.balance(), Decimal('1400'))
+
+        res = self.client.post(reverse('transaction-partial-payments', args=[tid]), {'amount': '600'}, format='json')
+        self.assertEqual(res.data['transaction']['status'], 'completed')
+        self.assertEqual(self.balance(), Decimal('2000'))
+
+    def test_partial_rejects_overpay(self):
+        tid = self.tx('expense', '300', state='pending')
+        self.assertEqual(self.balance(), Decimal('1000'))
+        res = self.client.post(reverse('transaction-partial-payments', args=[tid]), {'amount': '301'}, format='json')
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(self.balance(), Decimal('1000'))
+        res = self.client.post(reverse('transaction-partial-payments', args=[tid]), {'amount': '120'}, format='json')
+        self.assertEqual(self.balance(), Decimal('880'))
+        self.assertEqual(float(res.data['transaction']['remaining']), 180.0)
+        res = self.client.post(reverse('transaction-partial-payments', args=[tid]), {'amount': '180'}, format='json')
+        self.assertEqual(self.balance(), Decimal('700'))
+        self.assertEqual(res.data['transaction']['status'], 'completed')
+
+    def test_cancel_reverses(self):
+        tid = self.tx('income', '500')
+        self.assertEqual(self.balance(), Decimal('1500'))
+        res = self.client.patch(reverse('transaction-detail', args=[tid]), {'status': 'cancelled'}, format='json')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(self.balance(), Decimal('1000'))
+
+    def test_service_pay_reflects_in_account(self):
+        service = Service.objects.create(
+            user=self.user, name='Netflix', amount=Decimal('16.99'), currency='USD',
+            billing_cycle='monthly', next_payment_date=date.today() + timedelta(days=5),
+            payment_method=self.method,
+        )
+        from transactions.models import Transaction
+        res = self.client.post(reverse('service-pay', args=[service.id]), format='json')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        if res.data['status'] == 'completed':
+            self.assertEqual(self.balance(), Decimal('1000') - Decimal('16.99'))
+            self.assertEqual(Transaction.objects.filter(description='Pago - Netflix', status='completed').count(), 1)
+
+
+class ConversionTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='u7', email='u7@test.com', password='S3gura#123')
+        self.client.force_authenticate(user=self.user)
+        self.usd_acc = self.user.accounts.create(name='Binance', account_type='crypto', currency='USDT', balance=Decimal('500'))
+        self.ves_acc = self.user.accounts.create(name='Mercantil', account_type='bank', currency='VES', balance=Decimal('6'))
+
+    def test_total_uses_daily_p2p_rate(self):
+        from exchanges.models import DailyRate
+        DailyRate.objects.create(user=self.user, date=date.today(), usd_bs=Decimal('900.00'), usdt_bs=Decimal('975.00'), eur_bs=Decimal('1040.00'))
+        res = self.client.get(reverse('dashboard-summary'), format='json')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data['total_balance'], round(500 + 6 / 975, 2))
+        self.assertEqual(res.data['conversion']['base'], 'USD')
+
+    def test_total_skips_unconvertible_currency(self):
+        from exchanges.models import DailyRate
+        DailyRate.objects.create(user=self.user, date=date.today(), usdt_bs=Decimal('975.00'))
+        self.user.accounts.create(name='XAU', account_type='other', currency='XAU', balance=Decimal('2'))
+        res = self.client.get(reverse('dashboard-summary'), format='json')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data['total_balance'], round(500 + 6 / 975, 2))
+
+
 class ExchangeTests(APITestCase):
     def setUp(self):
         self.user = User.objects.create_user(username='u2', email='u2@test.com', password='S3gura#123')

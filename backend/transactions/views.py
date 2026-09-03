@@ -1,9 +1,21 @@
-from rest_framework import viewsets
+from decimal import Decimal
+
+from rest_framework import viewsets, status, serializers
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.decorators import action
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
-from .models import Category, Transaction
-from .serializers import CategorySerializer, TransactionSerializer
+
+from .models import Category, Transaction, PartialPayment
+from .serializers import CategorySerializer, TransactionSerializer, PartialPaymentSerializer
+from .services import (
+    adjust_after_create,
+    adjust_after_update,
+    adjust_after_delete,
+    create_partial_payment,
+    pending_queryset,
+)
 
 
 class CategoryViewSet(viewsets.ModelViewSet):
@@ -29,7 +41,47 @@ class TransactionViewSet(viewsets.ModelViewSet):
     ordering_fields = ['date', 'amount', 'created_at']
 
     def get_queryset(self):
-        return Transaction.objects.filter(user=self.request.user)
+        return (
+            Transaction.objects.select_related('account', 'category')
+            .prefetch_related('partial_payments')
+            .filter(user=self.request.user)
+        )
 
     def perform_create(self, serializer):
-        serializer.save(user=self.request.user)
+        tx = serializer.save(user=self.request.user)
+        adjust_after_create(tx)
+
+    def perform_update(self, serializer):
+        old_amount = serializer.instance.amount
+        old_status = serializer.instance.status
+        tx = serializer.save()
+        adjust_after_update(tx, old_amount, old_status)
+
+    def perform_destroy(self, instance):
+        adjust_after_delete(instance)
+        instance.delete()
+
+    @action(detail=True, methods=['get', 'post'], url_path='partial-payments')
+    def partial_payments(self, request, pk=None):
+        transaction = self.get_object()
+        if request.method == 'GET':
+            qs = transaction.partial_payments.all()
+            return Response(PartialPaymentSerializer(qs, many=True).data)
+
+        description = request.data.get('description')
+        amount = request.data.get('amount')
+        notes = request.data.get('notes', '')
+        if not amount:
+            return Response({'error': 'Falta el monto del abono.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            partial = create_partial_payment(request.user, transaction, amount, notes=notes)
+        except ValueError as e:
+            return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        transaction.refresh_from_db()
+        return Response(
+            {
+                'partial': PartialPaymentSerializer(partial).data,
+                'transaction': TransactionSerializer(transaction).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )

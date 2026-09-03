@@ -53,7 +53,18 @@ class ChangePasswordSerializer(serializers.Serializer):
 
 
 class AccountSerializer(serializers.ModelSerializer):
+    pending_in = serializers.SerializerMethodField()
+    pending_out = serializers.SerializerMethodField()
+
     class Meta:
         model = Account
         fields = '__all__'
         read_only_fields = ['user']
+
+    def get_pending_in(self, obj):
+        from transactions.services import pending_totals
+        return float(pending_totals(obj)['pending_in'])
+
+    def get_pending_out(self, obj):
+        from transactions.services import pending_totals
+        return float(pending_totals(obj)['pending_out'])

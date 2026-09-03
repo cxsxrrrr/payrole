@@ -35,6 +35,7 @@ def advance_cycle_date(service):
 
 def record_service_expense(payment):
     from transactions.models import Transaction
+    from transactions.services import adjust_after_create
     exists = Transaction.objects.filter(
         user=payment.user,
         service_link=payment.service,
@@ -46,7 +47,7 @@ def record_service_expense(payment):
         account_for_payment(payment.user, payment.currency)
         or payment.user.accounts.first()
     )
-    return Transaction.objects.create(
+    tx = Transaction.objects.create(
         user=payment.user,
         account=account,
         transaction_type='expense',
@@ -57,6 +58,8 @@ def record_service_expense(payment):
         is_recurring=True,
         service_link=payment.service,
     )
+    adjust_after_create(tx)
+    return tx
 
 
 def mark_service_reminders_sent(service):

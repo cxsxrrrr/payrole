@@ -87,7 +87,16 @@ export default function Accounts() {
               </span>
             </div>
             <h3 className="font-display font-semibold text-ink truncate">{a.name}</h3>
-            <p className="numeric text-xl font-semibold text-ink mt-1">{fmt(a.balance)} <span className="text-xs font-normal text-mote">{a.currency}</span></p>
+            <p className="numeric text-xl font-semibold text-ink mt-1">
+              {fmt(a.balance)} <span className="text-xs font-normal text-mote">{a.currency}</span>
+            </p>
+            {(a.pending_in > 0 || a.pending_out > 0) && (
+              <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1 text-xs font-medium">
+                {a.pending_in > 0 && <span className="text-amber-300">(+{fmt(a.pending_in)} pendiente)</span>}
+                {a.pending_out > 0 && <span className="text-rose-300">(−{fmt(a.pending_out)} pendiente)</span>}
+              </div>
+            )}
+            <p className="text-[11px] text-faint mt-1">El saldo cambia con cada movimiento al instante.</p>
             <div className="flex gap-1 mt-4">
               <button onClick={() => openForm(a)} aria-label="Editar" className="h-8 w-8 grid place-items-center rounded-lg border border-line text-mote hover:text-ink hover:bg-white/10 transition"><Pencil size={14} /></button>
               <button onClick={() => remove(a.id)} aria-label="Eliminar" className="h-8 w-8 grid place-items-center rounded-lg border border-line text-mote hover:text-rose-400 hover:bg-rose-500/10 transition"><Trash2 size={14} /></button>

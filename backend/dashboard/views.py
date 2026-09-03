@@ -5,16 +5,30 @@ from django.db.models import Sum, Q
 from django.utils import timezone
 from datetime import date, timedelta
 from collections import defaultdict
+from decimal import Decimal
 
 from accounts.models import Account
 from transactions.models import Transaction
 from services.models import Service
 from reminders.models import Reminder
 from payments.models import Payment
-from exchanges.services import capture_today_if_missing
+from exchanges.services import capture_today_if_missing, usd_equivalent
 
 
 MONTH_NAMES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+
+
+def _to_usd(user, amount, currency):
+    converted = usd_equivalent(user, amount, currency)
+    return float(converted) if converted is not None else 0.0
+
+
+def _converted_aggregate(user, qs):
+    """Aggregate por moneda y convierte cada bloque a USD equivalente."""
+    total = 0.0
+    for row in qs.values('account__currency').annotate(total=Sum('amount')):
+        total += _to_usd(user, row['total'], row['account__currency'])
+    return total
 
 
 class CalendarEventsView(APIView):
@@ -101,14 +115,21 @@ class DashboardSummaryView(APIView):
         capture_today_if_missing(user)
 
         accounts = Account.objects.filter(user=user)
-        total_balance = sum(float(a.balance) for a in accounts)
-        balances_by_currency = defaultdict(lambda: {'balance': 0.0, 'count': 0})
+        total_balance = sum(_to_usd(user, a.balance, a.currency) for a in accounts)
+        balances_by_currency = defaultdict(lambda: {'balance': 0.0, 'count': 0, 'pending_in': 0.0, 'pending_out': 0.0})
+        from transactions.services import pending_totals
         for a in accounts:
             balances_by_currency[a.currency]['balance'] += float(a.balance)
             balances_by_currency[a.currency]['count'] += 1
+            pending = pending_totals(a)
+            balances_by_currency[a.currency]['pending_in'] += float(pending['pending_in'])
+            balances_by_currency[a.currency]['pending_out'] += float(pending['pending_out'])
 
-        income = self._total(user, 'income')
-        expense = self._total(user, 'expense')
+        income = _converted_aggregate(user, Transaction.objects.filter(
+            user=user, transaction_type='income', status='completed'))
+        expense = _converted_aggregate(user, Transaction.objects.filter(
+            user=user, transaction_type='expense', status='completed'))
+        net_flow = income - expense
         monthly_flow = self._monthly_flow(user)
 
         upcoming_services = Service.objects.filter(
@@ -157,10 +178,10 @@ class DashboardSummaryView(APIView):
         recent_transactions = Transaction.objects.filter(user=user).order_by('-date')[:6]
 
         return Response({
-            'total_balance': total_balance,
-            'total_income': float(income),
-            'total_expense': float(expense),
-            'net_flow': float(income) - float(expense),
+            'total_balance': round(total_balance, 2),
+            'total_income': round(float(income), 2),
+            'total_expense': round(float(expense), 2),
+            'net_flow': round(float(net_flow), 2),
             'accounts_count': accounts.count(),
             'upcoming_services': upcoming_services.count(),
             'pending_reminders': pending_reminders.count(),
@@ -169,6 +190,10 @@ class DashboardSummaryView(APIView):
             ),
             'monthly_flow': monthly_flow,
             'upcoming': upcoming,
+            'conversion': {
+                'base': 'USD',
+                'note': 'Totales convertidos a USD equivalents con las tasas del día (P2P para Bs, contado de último registro diario).',
+            },
             'recent_transactions': [
                 {
                     'id': t.id,
@@ -183,16 +208,11 @@ class DashboardSummaryView(APIView):
         })
 
     @staticmethod
-    def _total(user, ttype):
-        return Transaction.objects.filter(
-            user=user, transaction_type=ttype, status='completed'
-        ).aggregate(total=Sum('amount'))['total'] or 0
-
-    @staticmethod
     def _monthly_flow(user):
+        from datetime import datetime, time as dtime
+        from django.utils import timezone as tz
         today = timezone.now().date()
         window = today.replace(day=1)
-        start_lim = window - timedelta(days=0)
         months = []
         for i in range(5, -1, -1):
             year = window.year
@@ -201,14 +221,16 @@ class DashboardSummaryView(APIView):
             if start is None:
                 continue
             end = date(start.year + (start.month + 1 - 1) // 12, (start.month + 1 - 1) % 12 + 1, 1)
+            start_dt = tz.make_aware(datetime.combine(start, dtime.min))
+            end_dt = tz.make_aware(datetime.combine(end, dtime.min))
             qs = Transaction.objects.filter(
-                user=user, status='completed', date__gte=start, date__lt=end
+                user=user, status='completed', date__gte=start_dt, date__lt=end_dt
             )
-            income = qs.filter(transaction_type='income').aggregate(t=Sum('amount'))['t'] or 0
-            expense = qs.filter(transaction_type='expense').aggregate(t=Sum('amount'))['t'] or 0
+            income = _converted_aggregate(user, qs.filter(transaction_type='income'))
+            expense = _converted_aggregate(user, qs.filter(transaction_type='expense'))
             months.append({
                 'month': MONTH_NAMES[start.month - 1],
-                'income': round(float(income), 2),
-                'expense': round(float(expense), 2),
+                'income': round(income, 2),
+                'expense': round(expense, 2),
             })
         return months

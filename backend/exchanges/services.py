@@ -6,7 +6,6 @@ import requests
 from django.utils import timezone as dj_timezone
 
 from .models import CurrencyPair, ExchangeRate, DailyRate
-
 USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
 
 
@@ -167,6 +166,50 @@ def capture_today_if_missing(user):
         sources=suggestion.get('sources', 'auto'),
         notes='Captura automática',
     )
+
+
+def reference_rates(user):
+    """Tasas del día para conversión (lo más reciente en DailyRate).
+    Devuelve {'usd_bs', 'eur_bs', 'usdt_bs'} con fallback a valores de referencia de entorno."""
+    row = DailyRate.objects.filter(user=user).order_by('-date').first()
+    usd_bs = row.usd_bs if row and row.usd_bs is not None else None
+    eur_bs = row.eur_bs if row and row.eur_bs is not None else None
+    usdt_bs = row.usdt_bs if row and row.usdt_bs is not None else None
+    usd_bs = usd_bs or _decimal(os.getenv('USD_VES_REFERENCE', '60.00'))
+    eur_bs = eur_bs or (usd_bs * Decimal('1.16'))
+    usdt_bs = usdt_bs or (usd_bs + usd_bs * Decimal('0.005'))
+    return {'usd_bs': usd_bs, 'eur_bs': eur_bs, 'usdt_bs': usdt_bs}
+
+
+def usd_equivalent(user, amount, currency):
+    """Convierte un monto en su moneda a USD equivalente con las tasas del día.
+    - USD, USDT → 1:1 (USDT ≈ USD)
+    - VES → monto / tasas_usdt_bs (Binance P2P del día, fallback BCV)
+    - EUR → monto * eur_bs / usdt_bs
+    - Otras → None (no convertible: se excluye del total)
+    """
+    try:
+        amount = Decimal(str(amount))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    currency = (currency or '').upper()
+    if currency == 'USD':
+        return amount
+    if currency == 'USDT':
+        return amount
+    if not user:
+        return None
+    rates = reference_rates(user)
+    if currency == 'VES':
+        rate = rates['usdt_bs']
+        return amount / rate if rate else None
+    if currency == 'EUR':
+        rate = rates['usdt_bs']
+        eur = rates['eur_bs']
+        if rate and eur:
+            return amount * eur / rate
+        return None
+    return None
 
 DEMO_RATES = {
     'BTC/USDT': Decimal('64000.00'),

@@ -251,6 +251,12 @@ export default function Dashboard() {
                 <div className="flex items-center justify-between">
                   <span className="numeric text-lg font-semibold text-ink">{fmtRate(info.balance)}</span>
                 </div>
+                {(info.pending_in > 0 || info.pending_out > 0) && (
+                  <div className="text-xs font-medium mt-0.5 space-x-3">
+                    {info.pending_in > 0 && <span className="text-amber-300">(+{fmtRate(info.pending_in)} pendiente)</span>}
+                    {info.pending_out > 0 && <span className="text-rose-300">(−{fmtRate(info.pending_out)} pendiente)</span>}
+                  </div>
+                )}
                 <div className="mt-1.5 h-1 rounded-full bg-white/10 overflow-hidden">
                   <div
                     className="h-full rounded-full bg-violet-400"

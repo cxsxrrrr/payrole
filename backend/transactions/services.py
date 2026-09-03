@@ -1,0 +1,132 @@
+from decimal import Decimal
+
+from django.db.models import Q, Sum, F, Value, DecimalField, ExpressionWrapper
+from django.db.models.functions import Coalesce
+
+
+def partial_sum(transaction):
+    from .models import PartialPayment
+    return (
+        PartialPayment.objects.filter(transaction=transaction).aggregate(
+            t=Coalesce(Sum('amount'), Value(Decimal('0')), output_field=DecimalField(max_digits=18, decimal_places=8))
+        )['t']
+    )
+
+
+def balance_impact_tx(transaction, amount=None, status=None):
+    """Impacto que una transacción debe tener sobre el saldo de la cuenta.
+    - completed  → ± monto total (+ ingreso / − gasto)
+    - pending    → ± abonos parciales realizados
+    - cancelled  → 0
+    """
+    amount = transaction.amount if amount is None else Decimal(str(amount))
+    status = transaction.status if status is None else status
+    sign = Decimal('1') if transaction.transaction_type == 'income' else Decimal('-1')
+    if status == 'cancelled':
+        return Decimal('0')
+    if status == 'completed':
+        return sign * amount
+    paid = partial_sum(transaction)
+    return sign * min(paid, amount)
+
+
+def apply_delta(account, delta):
+    if delta == 0:
+        return
+    account.balance = F('balance') + delta
+    account.save(update_fields=['balance'])
+    account.refresh_from_db()
+
+
+def adjust_after_create(transaction):
+    apply_delta(transaction.account, balance_impact_tx(transaction))
+
+
+def adjust_after_update(transaction, old_amount, old_status):
+    old_impact = balance_impact_tx(transaction, amount=old_amount, status=old_status)
+    new_impact = balance_impact_tx(transaction)
+    apply_delta(transaction.account, new_impact - old_impact)
+
+
+def adjust_after_delete(transaction):
+    apply_delta(transaction.account, -balance_impact_tx(transaction))
+
+
+def pending_queryset(user, account=None):
+    """Transacciones pendientes con su monto realmente restante (descontando abonos)."""
+    from .models import Transaction
+    qs = Transaction.objects.filter(user=user, status='pending')
+    if account is not None:
+        qs = qs.filter(account=account)
+    return qs.annotate(
+        paid=Coalesce(
+            Sum('partial_payments__amount'),
+            Value(Decimal('0')),
+            output_field=DecimalField(max_digits=18, decimal_places=8),
+        )
+    ).annotate(
+        remaining=ExpressionWrapper(
+            F('amount') - F('paid'),
+            output_field=DecimalField(max_digits=18, decimal_places=8),
+        )
+    )
+
+
+def pending_totals(account):
+    """Pendientes (restantes) de una cuenta: {'pending_in': decimal, 'pending_out': decimal}."""
+    qs = pending_queryset(account.user, account=account)
+    result = qs.aggregate(
+        pending_in=Coalesce(
+            Sum('remaining', filter=Q(transaction_type='income')),
+            Value(Decimal('0')),
+            output_field=DecimalField(max_digits=18, decimal_places=8),
+        ),
+        pending_out=Coalesce(
+            Sum('remaining', filter=Q(transaction_type='expense')),
+            Value(Decimal('0')),
+            output_field=DecimalField(max_digits=18, decimal_places=8),
+        ),
+    )
+    return {
+        'pending_in': result['pending_in'],
+        'pending_out': result['pending_out'],
+    }
+
+
+def create_partial_payment(user, transaction, amount, notes=''):
+    """Crea un abono parcial; si cubre todo, la transacción pasa a completada.
+    El saldo de la cuenta se refleja al instante (delta real contable)."""
+    from .models import PartialPayment
+
+    if transaction.user_id != user.id:
+        raise ValueError('Esta transacción no te pertenece.')
+    if transaction.status == 'cancelled':
+        raise ValueError('No se puede abonar una transacción cancelada.')
+    if transaction.status == 'completed':
+        raise ValueError('La transacción ya está completada.')
+
+    paid = partial_sum(transaction)
+    remaining = Decimal(str(transaction.amount)) - paid
+
+    amount = Decimal(str(amount))
+    if amount <= 0:
+        raise ValueError('El abono debe ser mayor que cero.')
+    if amount > remaining:
+        raise ValueError(f'El abono supera lo pendiente ({remaining} restante).')
+
+    prev_impact = balance_impact_tx(transaction)
+
+    partial = PartialPayment.objects.create(
+        user=user,
+        transaction=transaction,
+        amount=amount,
+        notes=notes or '',
+    )
+
+    if paid + amount >= Decimal(str(transaction.amount)):
+        transaction.status = 'completed'
+        transaction.save(update_fields=['status'])
+
+    new_impact = balance_impact_tx(transaction)
+    apply_delta(transaction.account, new_impact - prev_impact)
+    return partial

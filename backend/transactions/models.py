@@ -53,3 +53,19 @@ class Transaction(models.Model):
 
     def __str__(self):
         return f"{self.transaction_type} - {self.amount} {self.account.currency}"
+
+
+class PartialPayment(models.Model):
+    """Abono parcial sobre una transacción pendiente (ej. ingresos pagados por partes)."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='partial_payments')
+    transaction = models.ForeignKey(Transaction, on_delete=models.CASCADE, related_name='partial_payments')
+    amount = models.DecimalField(max_digits=18, decimal_places=8)
+    notes = models.CharField(max_length=255, blank=True)
+    paid_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-paid_at']
+
+    def __str__(self):
+        return f"{self.amount} → {self.transaction_id}"

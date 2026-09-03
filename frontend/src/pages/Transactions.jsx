@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import api, { errorMessage } from '../api/axios';
 import { Badge, Button, EmptyState, Field, Input, Modal, Select, Textarea, Pager } from '../components/ui';
-import { ArrowRightLeft, Plus, Search, Trash2, Pencil } from 'lucide-react';
+import { ArrowRightLeft, Plus, Search, Trash2, Pencil, Coins } from 'lucide-react';
 
 function fmtAmount(v) {
   return Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -32,6 +32,10 @@ export default function Transactions() {
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [payTx, setPayTx] = useState(null);
+  const [payForm, setPayForm] = useState({ amount: '', notes: '' });
+  const [paySaving, setPaySaving] = useState(false);
+  const [payError, setPayError] = useState('');
 
   const load = () =>
     Promise.all([
@@ -107,6 +111,29 @@ export default function Transactions() {
     load();
   };
 
+  const openPay = (t) => {
+    setPayTx(t);
+    setPayForm({ amount: '', notes: '' });
+    setPayError('');
+  };
+
+  const savePartial = async () => {
+    setPaySaving(true);
+    setPayError('');
+    try {
+      await api.post(`/transactions/transactions/${payTx.id}/partial-payments/`, {
+        amount: payForm.amount,
+        notes: payForm.notes,
+      });
+      setPayTx(null);
+      load();
+    } catch (err) {
+      setPayError(errorMessage(err));
+    } finally {
+      setPaySaving(false);
+    }
+  };
+
   return (
     <div className="space-y-6 animate-fade-up">
       <header className="flex items-center justify-between gap-4 flex-wrap">
@@ -180,10 +207,16 @@ export default function Transactions() {
                     <td className="px-5 py-3.5">
                       <Badge tone={t.status === 'completed' ? 'emerald' : t.status === 'pending' ? 'amber' : 'neutral'}>
                         {t.status}
+                        {t.status === 'pending' && t.paid_amount > 0 && ` · ${((t.paid_amount / t.amount) * 100).toFixed(0)}%`}
                       </Badge>
                     </td>
                     <td className="px-5 py-3.5">
                       <span className="flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition">
+                        {t.status === 'pending' && (
+                          <button onClick={() => openPay(t)} aria-label="Abonar" title="Abonar parcial" className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg text-faint hover:text-amber-300 hover:bg-amber-400/10 transition text-xs font-medium">
+                            <Coins size={14} /> Abonar
+                          </button>
+                        )}
                         <button onClick={() => openEdit(t)} aria-label="Editar" className="h-8 w-8 grid place-items-center rounded-lg text-faint hover:text-ink hover:bg-white/10"><Pencil size={14} /></button>
                         <button onClick={() => remove(t.id)} aria-label="Eliminar" className="h-8 w-8 grid place-items-center rounded-lg text-faint hover:text-rose-400 hover:bg-rose-500/10"><Trash2 size={14} /></button>
                       </span>
@@ -245,6 +278,38 @@ export default function Transactions() {
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="ghost" onClick={() => setModal(null)}>Cancelar</Button>
             <Button type="submit" loading={saving}>{form.id ? 'Guardar' : 'Crear'}</Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={!!payTx} onClose={() => setPayTx(null)} title={`Abonar a: ${payTx?.description || ''}`}>
+        <form onSubmit={(e) => { e.preventDefault(); savePartial(); }} className="space-y-4">
+          <div className="rounded-xl border border-line bg-white/5 p-4 text-sm">
+            <div className="flex justify-between">
+              <span className="text-mote">Monto total</span>
+              <span className="numeric font-semibold text-ink">{fmtAmount(payTx?.amount)}</span>
+            </div>
+            <div className="flex justify-between mt-1.5">
+              <span className="text-mote">Abonado</span>
+              <span className="numeric text-emerald-300 font-semibold">+{fmtAmount(payTx?.paid_amount || 0)}</span>
+            </div>
+            <div className="flex justify-between mt-1.5">
+              <span className="text-mote">Restante</span>
+              <span className={`numeric font-semibold ${(payTx?.remaining || 0) > 0 ? 'text-amber-300' : 'text-ink'}`}>
+                {fmtAmount(payTx?.remaining || 0)}
+              </span>
+            </div>
+          </div>
+          <Field label="Abono a registrar" hint={`Máximo ${fmtAmount(payTx?.remaining || 0)}`}>
+            <Input type="number" step="any" min="0.00000001" max={payTx?.remaining} value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} required autoFocus />
+          </Field>
+          <Field label="Notas" hint="Opcional">
+            <Input value={payForm.notes} onChange={(e) => setPayForm({ ...payForm, notes: e.target.value })} placeholder="ej. primera mitad" />
+          </Field>
+          {payError && <p className="text-sm text-rose-400">{payError}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="ghost" onClick={() => setPayTx(null)}>Cancelar</Button>
+            <Button type="submit" loading={paySaving}><Coins size={15} /> Registrar abono</Button>
           </div>
         </form>
       </Modal>

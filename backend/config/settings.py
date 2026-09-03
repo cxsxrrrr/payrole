@@ -133,6 +133,7 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = '/var/www/payrole-static'
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
@@ -173,7 +174,7 @@ RESEND_API_KEY = os.getenv('RESEND_API_KEY', '')
 RESEND_FROM = os.getenv('RESEND_FROM', 'Payrole <onboarding@resend.dev>')
 
 # Clerk (auth)
-CLERK_JWT_ISSUER = os.getenv('CLERK_JWT_ISSUER', 'https://payrole.clerk.accounts.dev')
+CLERK_JWT_ISSUER = os.getenv('CLERK_JWT_ISSUER', 'https://awaited-lizard-6665.clerk.accounts.dev')
 CLERK_SECRET_KEY = os.getenv('CLERK_SECRET_KEY', '')
 
 # Celery
@@ -209,3 +210,13 @@ AUTHENTICATION_BACKENDS = [
     'accounts.backends.EmailOrUsernameBackend',
     'django.contrib.auth.backends.ModelBackend',
 ]
+
+# Production security (active only when DEBUG=False)
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True

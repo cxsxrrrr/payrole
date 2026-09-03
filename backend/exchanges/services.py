@@ -1,0 +1,279 @@
+import os
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+
+import requests
+from django.utils import timezone as dj_timezone
+
+from .models import CurrencyPair, ExchangeRate, DailyRate
+
+USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+
+
+def _decimal(value):
+    try:
+        value = str(value).strip().replace(' ', '')
+        if ',' in value and '.' in value:
+            if value.rfind(',') > value.rfind('.'):
+                value = value.replace('.', '').replace(',', '.')
+            else:
+                value = value.replace(',', '')
+        elif ',' in value:
+            value = value.replace(',', '.')
+        return Decimal(value)
+    except (InvalidOperation, AttributeError, ValueError):
+        return None
+
+
+def fetch_dolarapi_rate(currency: str):
+    """Tasa oficial (dolarapi.com) para 'USD' o 'EUR'. Devuelve el promedio oficial."""
+    slug = {'USD': 'dolares', 'EUR': 'euros'}.get(currency.upper())
+    if not slug:
+        return None
+    try:
+        resp = requests.get(
+            f'https://ve.dolarapi.com/v1/{slug}',
+            headers={'User-Agent': USER_AGENT, 'Accept': 'application/json'},
+            timeout=10,
+        )
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+        for item in data:
+            if item.get('fuente') == 'oficial' and item.get('promedio') is not None:
+                return _decimal(item['promedio'])
+        return None
+    except (requests.RequestException, ValueError, TypeError):
+        return None
+
+
+def fetch_bcv_rates():
+    """Compat: USD/EUR oficiales desde v1/dolares y v1/euros (dolarapi)."""
+    rates = {}
+    for currency in ('USD', 'EUR'):
+        value = fetch_dolarapi_rate(currency)
+        if value is not None:
+            rates[f'{currency.lower()}_bs'] = value
+    return rates
+
+
+def fetch_binance_p2p_usdt_ves():
+    """Precio de venta USDT→Bs: promedio de los últimos 10 anuncios de venta
+    con precio verosímil (los anuncios con historial de órdenes tienen prioridad)."""
+    try:
+        resp = requests.post(
+            'https://p2p.binance.com/bapi/c2c/v2/friendly/c2c/adv/search',
+            json={"asset": "USDT", "fiat": "VES", "tradeType": "SELL", "page": 1, "rows": 10, "payTypes": []},
+            headers={'User-Agent': USER_AGENT, 'Content-Type': 'application/json'},
+            timeout=10,
+        )
+        if resp.status_code != 200:
+            return None
+        data = resp.json().get('data')
+        if not data:
+            return None
+        candidates = []
+        for adv in data:
+            price = _decimal(adv.get('adv', {}).get('price'))
+            if price is None or not (1 <= price <= 10000):
+                continue
+            merchant = adv.get('advertiser') or {}
+            candidates.append((price, bool(merchant.get('monthlyOrderCount'))))
+        if not candidates:
+            return None
+        candidates.sort(key=lambda item: (not item[1]))
+        take = candidates[:10]
+        mean = sum(c[0] for c in take) / len(take)
+        return _decimal(mean)
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        return None
+
+
+def _round2(value):
+    """Redondeo a 2 decimales para las tasas sugeridas de referencia."""
+    if value is None:
+        return None
+    try:
+        return Decimal(str(value)).quantize(Decimal('0.01'))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def suggest_daily_rates(user):
+    """Valores sugeridos para el registro de hoy: intento de fetch, si no, último valor guardado."""
+    bcv = fetch_bcv_rates()
+    usdt = fetch_binance_p2p_usdt_ves()
+    last = user.daily_rates.order_by('-date').first()
+
+    def pick_choice(new, fallback_key, default=None):
+        if new is not None:
+            return new
+        if last is not None and getattr(last, fallback_key) is not None:
+            return getattr(last, fallback_key)
+        return default
+
+    sources = []
+    value_usd = None
+    value_eur = None
+    value_usdt = None
+
+    if bcv.get('usd_bs') is not None:
+        value_usd = bcv['usd_bs']
+        sources.append('dolarapi')
+    else:
+        value_usd = pick_choice(None, 'usd_bs')
+        if value_usd is not None:
+            sources.append('último')
+    if bcv.get('eur_bs') is not None:
+        value_eur = bcv['eur_bs']
+        sources.append('dolarapi')
+    else:
+        value_eur = pick_choice(None, 'eur_bs')
+        if value_eur is not None:
+            sources.append('último')
+    if usdt is not None:
+        value_usdt = usdt
+        sources.append('p2p')
+    else:
+        value_usdt = pick_choice(None, 'usdt_bs')
+        if value_usdt is not None:
+            sources.append('último')
+
+    return {
+        'usd_bs': str(_round2(value_usd)) if value_usd is not None else None,
+        'eur_bs': str(_round2(value_eur)) if value_eur is not None else None,
+        'usdt_bs': str(_round2(value_usdt)) if value_usdt is not None else None,
+        'sources': ' + '.join(dict.fromkeys(sources)) or 'manual',
+    }
+
+
+def capture_today_if_missing(user):
+    """Guarda automáticamente el registro de hoy si aún no existe.
+    Se invoca al abrir la app (dashboard) y en los endpoints de tasas."""
+    if user is None or not getattr(user, 'is_active', True):
+        return None
+    today = dj_timezone.localdate()
+    if DailyRate.objects.filter(user=user, date=today).exists():
+        return None
+    suggestion = suggest_daily_rates(user)
+    if not any(suggestion.get(k) for k in ('usd_bs', 'eur_bs', 'usdt_bs')):
+        return None
+    return DailyRate.objects.create(
+        user=user,
+        date=today,
+        usd_bs=suggestion.get('usd_bs') or None,
+        eur_bs=suggestion.get('eur_bs') or None,
+        usdt_bs=suggestion.get('usdt_bs') or None,
+        sources=suggestion.get('sources', 'auto'),
+        notes='Captura automática',
+    )
+
+DEMO_RATES = {
+    'BTC/USDT': Decimal('64000.00'),
+}
+
+BINANCE_SYMBOLS = {
+    'BTC/USDT': 'BTCUSDT',
+    'USDT/BTC': 'USDTBTC',
+}
+
+LIVE_RATE_TTL_SECONDS = 60
+
+
+def fetch_binance_price(symbol: str):
+    for base in ('https://api.binance.com', 'https://api1.binance.com'):
+        try:
+            resp = requests.get(f"{base}/api/v3/ticker/price?symbol={symbol}", timeout=6)
+            if resp.status_code == 200:
+                data = resp.json()
+                return Decimal(str(data['price']))
+        except requests.RequestException:
+            continue
+    return None
+
+
+def demo_rate_for(pair_name: str):
+    if pair_name in DEMO_RATES:
+        return DEMO_RATES[pair_name]
+    if pair_name == 'USD/VES':
+        return Decimal(os.getenv('USD_VES_REFERENCE', '60.00'))
+    if pair_name == 'USDT/VES':
+        usd_ves = Decimal(os.getenv('USD_VES_REFERENCE', '60.00'))
+        usdt_usd = DEMO_RATES.get('USDT/USD', Decimal('1.00'))
+        return (usd_ves * usdt_usd).quantize(Decimal('0.01'))
+    return None
+
+
+def latest_rates():
+    rates = {}
+    for pair in CurrencyPair.objects.filter(is_active=True):
+        latest = pair.rates.order_by('-date').first()
+        rates[pair.name] = latest
+    return rates
+
+
+def build_board(force: bool = False):
+    board = []
+    for pair in CurrencyPair.objects.filter(is_active=True):
+        latest = pair.rates.order_by('-date').first()
+        age_seconds = None
+        if latest is not None:
+            age_seconds = int((datetime.now(timezone.utc) - latest.date).total_seconds())
+
+        should_refresh = (
+            force
+            or pair.source == 'live' and pair.auto_refresh
+            and (latest is None or (age_seconds or 10 ** 9) > LIVE_RATE_TTL_SECONDS)
+        )
+        if should_refresh:
+            symbol = BINANCE_SYMBOLS.get(pair.name)
+            price = fetch_binance_price(symbol) if symbol else None
+            if price:
+                new_rate = ExchangeRate.objects.create(pair=pair, rate=price, source='binance')
+                latest = new_rate
+                age_seconds = 0
+
+        rate = latest.rate if latest else None
+        source = latest.source if latest else None
+
+        if rate is None:
+            rate = demo_rate_for(pair.name)
+            source = 'demo'
+
+        board.append({
+            'pair': pair.name,
+            'rate': str(rate),
+            'source': source,
+            'age_seconds': age_seconds,
+            'updated_at': latest.date.isoformat() if latest else None,
+        })
+    return board
+
+
+def upsert_pair(name: str, source: str, auto_refresh: bool = False):
+    try:
+        base, quote = name.split('/')
+    except ValueError:
+        raise ValueError(f"Par inválido: {name}. Usa el formato BASE/QUOTE.")
+    pair, _ = CurrencyPair.objects.get_or_create(
+        base_currency=base,
+        quote_currency=quote,
+        defaults={'source': source, 'auto_refresh': auto_refresh},
+    )
+    return pair
+
+
+def resolve_rate(pair_name: str, amount: Decimal):
+    """Convert 'amount' from base to quote using the latest known rate (or demo fallback)."""
+    pair = CurrencyPair.objects.filter(
+        base_currency=pair_name.split('/')[0], quote_currency=pair_name.split('/')[1]
+    ).first()
+    rate = None
+    if pair:
+        latest = pair.rates.order_by('-date').first()
+        rate = latest.rate if latest else None
+    if rate is None:
+        rate = demo_rate_for(pair_name)
+    if rate is None:
+        raise ValueError(f"No hay tasa disponible para {pair_name}.")
+    return amount * rate

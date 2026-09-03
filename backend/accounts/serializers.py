@@ -1,0 +1,59 @@
+from rest_framework import serializers
+from django.contrib.auth.password_validation import validate_password
+from .models import User, Account
+
+
+class UserSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ['id', 'email', 'username', 'default_currency', 'first_name', 'last_name']
+
+
+class RegisterSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, validators=[validate_password])
+    confirm_password = serializers.CharField(write_only=True)
+
+    class Meta:
+        model = User
+        fields = ['email', 'username', 'password', 'confirm_password', 'first_name', 'last_name', 'default_currency']
+        extra_kwargs = {
+            'email': {'required': True},
+            'username': {'required': False},
+        }
+
+    def validate(self, attrs):
+        if attrs['password'] != attrs.pop('confirm_password'):
+            raise serializers.ValidationError({'confirm_password': 'Las contraseñas no coinciden.'})
+        if User.objects.filter(email=attrs['email']).exists():
+            raise serializers.ValidationError({'email': 'Este email ya está registrado.'})
+        return attrs
+
+    def create(self, validated_data):
+        password = validated_data.pop('password')
+        username = validated_data.pop('username', None) or validated_data['email']
+        user = User.objects.create_user(
+            username=username,
+            email=validated_data['email'],
+            password=password,
+            first_name=validated_data.get('first_name', ''),
+            last_name=validated_data.get('last_name', ''),
+            default_currency=validated_data.get('default_currency', 'USD'),
+        )
+        return user
+
+
+class ChangePasswordSerializer(serializers.Serializer):
+    old_password = serializers.CharField()
+    new_password = serializers.CharField(validators=[validate_password])
+
+    def validate(self, attrs):
+        if not self.context['request'].user.check_password(attrs['old_password']):
+            raise serializers.ValidationError({'old_password': 'La contraseña actual es incorrecta.'})
+        return attrs
+
+
+class AccountSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Account
+        fields = '__all__'
+        read_only_fields = ['user']

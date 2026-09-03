@@ -1,0 +1,108 @@
+from datetime import datetime, time, timedelta
+
+import requests
+from django.conf import settings
+from django.utils import timezone
+
+from .models import Reminder
+
+
+def ensure_auto_reminder(service):
+    """Create a pending reminder for the service's next payment (2 days ahead)."""
+    if service.billing_cycle == 'one_time':
+        return None
+    if Reminder.objects.filter(service=service, status='pending').exists():
+        return None
+    due_date = service.next_payment_date - timedelta(days=2)
+    due = timezone.make_aware(datetime.combine(due_date, time(9, 0)))
+    return Reminder.objects.create(
+        user=service.user,
+        service=service,
+        title=f'Pago próximo: {service.name}',
+        message=f'{service.amount} {service.currency} — vence el {service.next_payment_date.isoformat()}.',
+        due_date=due,
+        frequency='once',
+    )
+
+
+def _build_html(reminder):
+    amount = f"{reminder.service.amount} {reminder.service.currency}" if reminder.service else ''
+    due = timezone.localtime(reminder.due_date).strftime('%d/%m/%Y %H:%M')
+    vence = reminder.service.next_payment_date.strftime('%d/%m/%Y') if reminder.service else ''
+    message = reminder.message or 'Tienes un pago pendiente.'
+    return f"""<!doctype html>
+<html><body style="margin:0;background:#0a0e17;font-family:Arial,Helvetica,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#0a0e17;padding:28px 0;">
+    <tr><td align="center">
+      <table role="presentation" width="440" cellspacing="0" cellpadding="0"
+        style="background:#0d1220;border:1px solid rgba(255,255,255,0.08);border-radius:16px;padding:28px;">
+        <tr><td>
+          <h2 style="margin:0 0 8px;color:#e8ecf4;font-size:20px;">{reminder.title}</h2>
+          <p style="margin:0 0 14px;color:#96a2b8;font-size:14px;line-height:1.55;">{message}</p>
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0"
+            style="background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);border-radius:12px;">
+            <tr>
+              <td style="padding:12px 16px;color:#808ba4;font-size:12px;">Vence</td>
+              <td style="padding:12px 16px;color:#e8ecf4;font-size:12px;text-align:right;">{due}</td>
+            </tr>
+            {f'<tr><td style="padding:0 16px 12px;color:#808ba4;font-size:12px;">Monto</td><td style="padding:0 16px 12px;color:#34d399;font-size:12px;text-align:right;font-weight:bold;">{amount}</td></tr>' if amount else ''}
+            {f'<tr><td style="padding:0 16px 12px;color:#808ba4;font-size:12px;">Pago del servicio</td><td style="padding:0 16px 12px;color:#e8ecf4;font-size:12px;text-align:right;">{vence}</td></tr>' if vence else ''}
+          </table>
+          <p style="margin:20px 0 0;color:#5c6880;font-size:12px;">Enviado desde tu consola de finanzas Payrole.</p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>"""
+
+
+def send_reminder_email(reminder):
+    """Envía el recordatorio por email vía Resend.
+    Devuelve: 'sent' | 'not_configured' | 'no_email' | 'provider_error'."""
+    if not settings.RESEND_API_KEY:
+        return 'not_configured'
+    if not reminder.user.email:
+        return 'no_email'
+    try:
+        resp = requests.post(
+            'https://api.resend.com/emails',
+            headers={'Authorization': f'Bearer {settings.RESEND_API_KEY}', 'Content-Type': 'application/json'},
+            json={
+                'from': settings.RESEND_FROM,
+                'to': [reminder.user.email],
+                'subject': f'{reminder.title} — Payrole',
+                'html': _build_html(reminder),
+            },
+            timeout=10,
+        )
+        if resp.status_code in (200, 201):
+            reminder.status = 'sent'
+            reminder.save(update_fields=['status'])
+            return 'sent'
+        return 'provider_error'
+    except requests.RequestException:
+        return 'provider_error'
+
+
+def send_due_reminder_emails():
+    """Manda email a los recordatorios pendientes cuya fecha ya pasó."""
+    sent = 0
+    skipped = 0
+    for reminder in Reminder.objects.filter(status='pending', due_date__lte=timezone.now()).select_related('user', 'service'):
+        result = send_reminder_email(reminder)
+        if result == 'sent':
+            sent += 1
+        else:
+            skipped += 1
+    return {'sent': sent, 'skipped': skipped}
+
+
+def process_due_reminders():
+    """For every active service, make sure an upcoming reminder exists."""
+    from services.models import Service
+    created = 0
+    for service in Service.objects.filter(status='active').select_related('user'):
+        old = ensure_auto_reminder(service)
+        if old:
+            created += 1
+    return created

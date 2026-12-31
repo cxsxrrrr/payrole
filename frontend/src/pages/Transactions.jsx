@@ -151,6 +151,7 @@ export default function Transactions() {
   const visibleCategories = categories.filter(
     (c) => !c.transaction_type || c.transaction_type === form.transaction_type
   );
+  const showCategoryCreate = catCreating || visibleCategories.length === 0;
 
   const changeTransactionType = (transactionType) => {
     setForm((prev) => {
@@ -189,8 +190,12 @@ export default function Transactions() {
   };
 
   const save = async () => {
-    setSaving(true);
     setError('');
+    if (!form.category) {
+      setError('La categoría es obligatoria.');
+      return;
+    }
+    setSaving(true);
     try {
       const payload = { ...form, category: form.category || null };
       if (form.id) await api.patch(`/transactions/transactions/${form.id}/`, payload);
@@ -448,8 +453,9 @@ export default function Transactions() {
                   id="tx-category-select"
                   value={form.category}
                   onChange={(e) => setForm({ ...form, category: e.target.value })}
+                  required
                 >
-                  <option value="">Sin categoría</option>
+                  <option value="">Selecciona una categoría…</option>
                   {visibleCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </Select>
                 <button
@@ -458,12 +464,12 @@ export default function Transactions() {
                   onClick={() => { setCatCreating((v) => !v); setCatError(''); }}
                   aria-label={catCreating ? 'Cerrar nueva categoría' : 'Crear nueva categoría'}
                   title="Nueva categoría"
-                  aria-expanded={catCreating}
+                  aria-expanded={showCategoryCreate}
                 >
                   <Plus size={18} aria-hidden="true" />
                 </button>
               </div>
-              {catCreating && (
+              {showCategoryCreate && (
                 <div className="app-cat-new">
                   <Input
                     value={newCategoryName}
@@ -482,7 +488,7 @@ export default function Transactions() {
                 </div>
               )}
               {catError && <span className="form-error" role="alert">{catError}</span>}
-              <span className="app-field__hint">Opcional · pulsa + para crear una categoría</span>
+              <span className="app-field__hint">Obligatoria · pulsa + para crear una categoría</span>
             </div>
           </div>
           {error && <p className="form-error" role="alert">{error}</p>}

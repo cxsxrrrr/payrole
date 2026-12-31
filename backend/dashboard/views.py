@@ -182,7 +182,7 @@ class DashboardSummaryView(APIView):
         net_flow = income - expense
 
         monthly_flow = self._monthly_flow(user, rates)
-        expenses_by_category = self._expenses_by_category(user, rates)
+        expenses_by_category, expenses_category_months = self._expenses_by_category(user, rates)
 
         upcoming_services = list(
             Service.objects.filter(user=user, status='active')
@@ -262,6 +262,7 @@ class DashboardSummaryView(APIView):
             },
             'monthly_flow': monthly_flow,
             'expenses_by_category': expenses_by_category,
+            'expenses_category_months': expenses_category_months,
             'upcoming': upcoming,
             'conversion': {
                 'base': 'USD',
@@ -282,38 +283,64 @@ class DashboardSummaryView(APIView):
 
     @staticmethod
     def _expenses_by_category(user, rates):
-        """Gastos completados del mes actual agrupados por categoría (en USD)."""
-        today = timezone.localdate()
+        """Gastos completados agrupados por categoría: histórico y por mes (USD)."""
         tz = timezone.get_current_timezone()
-        start, end = _month_bounds(today.year, today.month)
-        start_dt = _aware_min(start, tz)
-        end_dt = _aware_min(end, tz)
         rows = (
             Transaction.objects.filter(
                 user=user, status='completed', transaction_type='expense',
-                date__gte=start_dt, date__lt=end_dt,
             )
-            .values('category_id', 'category__name', 'category__color', 'account__currency')
+            .annotate(month=TruncMonth('date'))
+            .values('month', 'category_id', 'category__name', 'category__color', 'account__currency')
             .annotate(total=Sum('amount'))
         )
-        grouped = {}
+        all_groups = {}
+        month_groups = {}
         for row in rows:
             amount = _to_usd(row['total'], row['account__currency'], rates)
             if amount <= 0:
                 continue
+            month_value = row['month']
+            if month_value is None:
+                continue
+            if isinstance(month_value, datetime) and timezone.is_aware(month_value):
+                month_value = timezone.localtime(month_value, tz)
+            month_key = f"{month_value.year:04d}-{month_value.month:02d}"
+            month_label = f"{MONTH_NAMES[month_value.month - 1]} {month_value.year}"
             key = row['category_id']
-            if key not in grouped:
-                grouped[key] = {
-                    'id': key,
-                    'name': row['category__name'] or 'Sin categoría',
-                    'color': row['category__color'] or '',
-                    'total': 0.0,
-                }
-            grouped[key]['total'] += amount
-        result = sorted(grouped.values(), key=lambda item: (-item['total'], item['name']))
-        for item in result:
-            item['total'] = round(item['total'], 2)
-        return result
+            name = row['category__name'] or 'Sin categoría'
+            color = row['category__color'] or ''
+
+            if key not in all_groups:
+                all_groups[key] = {'id': key, 'name': name, 'color': color, 'total': 0.0}
+            all_groups[key]['total'] += amount
+
+            block = month_groups.setdefault(
+                month_key,
+                {'month': month_key, 'label': month_label, 'categories': {}, 'total': 0.0},
+            )
+            cats = block['categories']
+            if key not in cats:
+                cats[key] = {'id': key, 'name': name, 'color': color, 'total': 0.0}
+            cats[key]['total'] += amount
+            block['total'] += amount
+
+        def finish(groups):
+            items = sorted(groups.values(), key=lambda item: (-item['total'], item['name']))
+            for item in items:
+                item['total'] = round(item['total'], 2)
+            return items
+
+        all_items = finish(all_groups)
+        months = []
+        for month_key in sorted(month_groups.keys(), reverse=True):
+            block = month_groups[month_key]
+            months.append({
+                'month': block['month'],
+                'label': block['label'],
+                'total': round(block['total'], 2),
+                'categories': finish(block['categories']),
+            })
+        return all_items, months
 
     @staticmethod
     def _monthly_flow(user, rates):

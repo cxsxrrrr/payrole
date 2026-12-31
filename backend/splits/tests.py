@@ -1,7 +1,9 @@
 from decimal import Decimal
 
 from django.db import connection
+from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
+from unittest import mock
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -367,6 +369,45 @@ class SplitInvitationTests(APITestCase):
         return (client or self.guest_client).post(
             reverse('split-invitation-accept', args=[invitation_id]), format='json',
         )
+
+    def test_me_sync_invites_user_to_groups_with_manual_placeholder_email(self):
+        # El dueño creó un grupo con el correo del invitado antes de que su
+        # cuenta sincronizara el correo real (la invitación no se pudo crear).
+        self.guest.email = 'clerk-guest@clerk.payrole.local'
+        self.guest.clerk_id = 'clerk_guest'
+        self.guest.save(update_fields=['email', 'clerk_id'])
+        client = self.client_class()
+        client.force_authenticate(user=self.guest)
+        res = client.post('/api/accounts/users/me_sync/', {'email': 'guest@test.com'}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.guest.refresh_from_db()
+        self.assertEqual(self.guest.email, 'guest@test.com')
+        notifs = self.guest_client.get(reverse('notification-list'), format='json').data
+        self.assertEqual(len(notifs), 1)
+        self.assertEqual(notifs[0]['kind'], 'split_invitation')
+        self.assertEqual(notifs[0]['invitation']['group'], self.group_id)
+        self.assertEqual(notifs[0]['invitation']['status'], 'pending')
+
+    @override_settings(CLERK_SECRET_KEY='sk_test_dummy')
+    def test_invite_resolves_email_through_clerk_when_local_email_is_placeholder(self):
+        self.guest.email = 'clerk-guest@clerk.payrole.local'
+        self.guest.clerk_id = 'clerk_guest'
+        self.guest.save(update_fields=['email', 'clerk_id'])
+        fake = mock.Mock(status_code=200)
+        fake.json.return_value = [{
+            'id': 'clerk_guest',
+            'email_addresses': [{'email_address': 'guest@test.com'}],
+            'first_name': 'Luis',
+            'last_name': '',
+        }]
+        with mock.patch('accounts.services.requests.get', return_value=fake):
+            res = self.invite('guest@test.com')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.guest.refresh_from_db()
+        self.assertEqual(self.guest.email, 'guest@test.com')
+        notifs = self.guest_client.get(reverse('notification-list'), format='json').data
+        self.assertEqual(len(notifs), 1)
+        self.assertEqual(notifs[0]['kind'], 'split_invitation')
 
     def test_create_group_with_existing_account_email_auto_invites(self):
         res = self.owner_client.post(reverse('split-group-list'), {

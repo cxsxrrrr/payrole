@@ -70,6 +70,8 @@ class UserViewSet(viewsets.ModelViewSet):
         Clerk puede no incluir el correo en el JWT; el frontend lo envía al
         iniciar sesión para que invitaciones por correo encuentren la cuenta.
         """
+        from .services import merge_user_data
+
         user = request.user
         email = (request.data.get('email') or '').strip()
         first_name = (request.data.get('first_name') or '').strip()
@@ -79,32 +81,31 @@ class UserViewSet(viewsets.ModelViewSet):
 
         if email:
             existing = User.objects.filter(email__iexact=email).exclude(pk=user.pk).first()
+            blocked = False
             if existing is not None:
-                is_placeholder = (user.email or '').lower().endswith('@clerk.payrole.local')
-                has_data = user.accounts.exists() or user.transactions.exists() or user.services.exists()
-                if is_placeholder and not existing.clerk_id and user.clerk_id and not has_data:
-                    old_clerk_id = user.clerk_id
-                    User.objects.filter(pk=user.pk).update(
-                        clerk_id=None,
-                        email=f'clerk-orphan-{user.pk}@clerk.payrole.local',
-                    )
-                    existing.clerk_id = old_clerk_id
-                    existing.save(update_fields=['clerk_id'])
+                if existing.clerk_id and user.clerk_id and existing.clerk_id != user.clerk_id:
+                    # Otra cuenta activa de Clerk ya usa ese correo: no se toca.
+                    blocked = True
+                else:
+                    merge_user_data(existing, user)
                     merged = True
-                    user = existing
-            elif user.email != email:
-                user.email = email
-                changed.append('email')
+            if not blocked and (user.email or '').strip().lower() != email.lower():
+                if not User.objects.filter(email__iexact=email).exclude(pk=user.pk).exists():
+                    user.email = email
+                    changed.append('email')
 
-        if not merged:
-            if first_name and user.first_name != first_name:
-                user.first_name = first_name
-                changed.append('first_name')
-            if last_name and user.last_name != last_name:
-                user.last_name = last_name
-                changed.append('last_name')
-            if changed:
-                user.save(update_fields=changed)
+        if first_name and user.first_name != first_name:
+            user.first_name = first_name
+            changed.append('first_name')
+        if last_name and user.last_name != last_name:
+            user.last_name = last_name
+            changed.append('last_name')
+        if changed:
+            user.save(update_fields=changed)
+
+        if user.email:
+            from splits.services import invite_placeholders_for_user
+            invite_placeholders_for_user(user)
 
         return Response({
             'user': UserSerializer(user).data,

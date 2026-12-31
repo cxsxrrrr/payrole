@@ -8,6 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.models import User
+from accounts.services import resolve_user_by_email
 
 from .models import (
     ExpenseShare, GroupMember, Notification, SplitExpense, SplitGroup,
@@ -92,7 +93,7 @@ class SplitGroupViewSet(viewsets.ModelViewSet):
         if invitation is not None:
             data['invitation_sent'] = True
             data['invited_email'] = invitation.invited_user.email
-        elif email and not User.objects.filter(email__iexact=email).exists():
+        elif email and resolve_user_by_email(email) is None:
             data['invitation_unmatched'] = True
         return Response(data, status=status.HTTP_201_CREATED)
 
@@ -103,7 +104,7 @@ class SplitGroupViewSet(viewsets.ModelViewSet):
         serializer = InviteUserSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         email = serializer.validated_data['email'].strip().lower()
-        target = User.objects.filter(email__iexact=email).first()
+        target = resolve_user_by_email(email)
         if target is None:
             return Response(
                 {'email': 'No encontramos una cuenta de Payrole con ese correo.'},

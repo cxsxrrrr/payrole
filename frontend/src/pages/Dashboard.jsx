@@ -42,6 +42,7 @@ export default function Dashboard() {
   const [alertOpen, setAlertOpen] = useState(true);
   const [heroMode, setHeroMode] = useState('total');
   const [slide, setSlide] = useState(0);
+  const [catMonth, setCatMonth] = useState('all');
 
   const load = useCallback(
     (force = false) =>
@@ -65,6 +66,7 @@ export default function Dashboard() {
 
   const flowData = useMemo(() => summary?.monthly_flow || [], [summary]);
   const categoryExpenses = useMemo(() => summary?.expenses_by_category || [], [summary]);
+  const categoryMonths = useMemo(() => summary?.expenses_category_months || [], [summary]);
 
   const markPaid = async (upcoming) => {
     const key = `${upcoming.kind[0]}${upcoming.id}`;
@@ -94,6 +96,37 @@ export default function Dashboard() {
   if (loading && !summary) {
     return <PageLoader text="Cargando tu resumen…" />;
   }
+
+  const activeCatMonth = catMonth !== 'all' && categoryMonths.some((m) => m.month === catMonth)
+    ? catMonth
+    : 'all';
+  const selectedCatMonth = activeCatMonth === 'all'
+    ? null
+    : categoryMonths.find((m) => m.month === activeCatMonth);
+  const categoryChartData = selectedCatMonth ? selectedCatMonth.categories : categoryExpenses;
+  const categoryPeriodLabel = selectedCatMonth ? selectedCatMonth.label : 'Todos';
+  const categoryPanel = (
+    <div className="lb-panel app-dash-category">
+      {categoryMonths.length > 1 && (
+        <div className="app-dash-category__filter">
+          <Segmented
+            ariaLabel="Periodo de gastos por categoría"
+            value={activeCatMonth}
+            onChange={setCatMonth}
+            options={[
+              { value: 'all', label: 'Todos' },
+              ...categoryMonths.map((m) => ({ value: m.month, label: m.label })),
+            ]}
+          />
+        </div>
+      )}
+      <CategoryDonutChart
+        data={categoryChartData}
+        periodLabel={categoryPeriodLabel}
+        ariaLabel="Gastos por categoría"
+      />
+    </div>
+  );
 
   const balances = Object.entries(summary?.balances_by_currency || {});
   const maxBalance = Math.max(1e-9, ...balances.map(([, info]) => Math.abs(Number(info.balance) || 0)));
@@ -332,9 +365,7 @@ export default function Dashboard() {
         </div>
 
         <h2>Gastos por categoría</h2>
-        <div className="lb-panel app-dash-category">
-          <CategoryDonutChart data={categoryExpenses} />
-        </div>
+        {categoryPanel}
 
         <div className="lb-sec" style={{ margin: '28px 0 12px' }}>
           <h2 style={{ margin: 0 }}>Actividad reciente</h2>
@@ -623,11 +654,9 @@ export default function Dashboard() {
           <section aria-labelledby="dash-category-title">
             <div className="lb-sec">
               <h2 id="dash-category-title">Gastos por categoría</h2>
-              <Badge tone="amber">Este mes</Badge>
+              <Badge tone="amber">{activeCatMonth === 'all' ? 'Todos los meses' : categoryPeriodLabel}</Badge>
             </div>
-            <div className="lb-panel app-dash-category">
-              <CategoryDonutChart data={categoryExpenses} />
-            </div>
+            {categoryPanel}
           </section>
         </div>
       </div>

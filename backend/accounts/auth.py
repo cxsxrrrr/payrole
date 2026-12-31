@@ -57,15 +57,30 @@ class ClerkJWTAuthentication(BaseAuthentication):
     def _get_or_create_user(self, clerk_id, payload):
         user = User.objects.filter(clerk_id=clerk_id).first()
         if user is not None:
+            email = (payload.get('email') or '').strip()
+            if email and (user.email or '').strip().lower() != email.lower():
+                from .services import merge_user_data
+                other = User.objects.filter(email__iexact=email).exclude(pk=user.pk).first()
+                if other is None:
+                    user.email = email
+                    user.save(update_fields=['email'])
+                elif not other.clerk_id:
+                    merge_user_data(other, user)
+                    user.email = email
+                    user.save(update_fields=['email'])
             return user
 
-        email = payload.get('email')
+        email = (payload.get('email') or '').strip() or None
         if email:
             user = User.objects.filter(email__iexact=email).first()
             if user is not None:
-                user.clerk_id = clerk_id
-                user.save(update_fields=['clerk_id'])
-                return user
+                if user.clerk_id and user.clerk_id != clerk_id:
+                    # Otra cuenta activa ya está vinculada a ese correo.
+                    pass
+                else:
+                    user.clerk_id = clerk_id
+                    user.save(update_fields=['clerk_id'])
+                    return user
 
         username = f"clerk-{clerk_id[:12]}"
         try:

@@ -281,9 +281,28 @@ function categoryColor(row, index) {
   return CATEGORY_COLORS[index % CATEGORY_COLORS.length];
 }
 
+function buildDonutSegments(rows, total) {
+  const radius = 54;
+  const circumference = 2 * Math.PI * radius;
+  const segments = [];
+  let offset = 0;
+  rows.forEach((row, i) => {
+    const length = (row.total / total) * circumference;
+    segments.push({
+      key: row.id ?? `${row.name}-${i}`,
+      color: categoryColor(row, i),
+      dasharray: `${Math.max(length - 2, 0)} ${Math.max(circumference - length + 2, 0)}`,
+      dashoffset: -offset,
+    });
+    offset += length;
+  });
+  return segments;
+}
+
 export const CategoryDonutChart = memo(function CategoryDonutChart({
   data = [],
-  ariaLabel = 'Gastos por categoría del mes actual',
+  ariaLabel = 'Gastos por categoría',
+  periodLabel = 'Todos',
 }) {
   const { total, rows } = useMemo(() => {
     const sorted = (data || [])
@@ -299,24 +318,11 @@ export const CategoryDonutChart = memo(function CategoryDonutChart({
   }, [data]);
 
   if (!total) {
-    return <p className="cat-chart__empty">Sin gastos este mes.</p>;
+    return <p className="cat-chart__empty">Sin gastos en este periodo.</p>;
   }
 
   const radius = 54;
-  const circumference = 2 * Math.PI * radius;
-  let offset = 0;
-  const segments = rows.map((row, i) => {
-    const fraction = row.total / total;
-    const length = fraction * circumference;
-    const seg = {
-      key: row.id ?? `${row.name}-${i}`,
-      color: categoryColor(row, i),
-      dasharray: `${Math.max(length - 2, 0)} ${Math.max(circumference - length + 2, 0)}`,
-      dashoffset: -offset,
-    };
-    offset += length;
-    return seg;
-  });
+  const segments = buildDonutSegments(rows, total);
 
   return (
     <div className="cat-chart">
@@ -342,7 +348,7 @@ export const CategoryDonutChart = memo(function CategoryDonutChart({
           ))}
         </svg>
         <div className="cat-chart__center">
-          <span className="lb-label">Este mes</span>
+          <span className="lb-label">{periodLabel}</span>
           <b className="numeric">${fmtMoney.format(total)}</b>
         </div>
       </div>

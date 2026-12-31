@@ -4,6 +4,7 @@ from django.db import transaction
 from rest_framework import serializers
 
 from accounts.models import User
+from accounts.services import resolve_user_by_email
 
 from .models import (
     ExpenseShare, GroupMember, Notification, SplitExpense, SplitGroup,
@@ -194,7 +195,7 @@ class SplitGroupSerializer(serializers.ModelSerializer):
             email = (member.email or '').strip()
             if not email:
                 continue
-            target = User.objects.filter(email__iexact=email).first()
+            target = resolve_user_by_email(email)
             if target is None:
                 self._unmatched_emails.append(email)
                 continue

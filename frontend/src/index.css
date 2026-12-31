@@ -618,6 +618,8 @@ img, svg { max-width: 100%; }
 .cat-chart__empty { padding: 26px 10px; text-align: center; color: var(--lb-muted); font-size: .88rem; }
 .app-dash-side { display: grid; gap: 16px; align-content: start; }
 .lb-shell .app-dash-category { padding: 16px 18px; }
+.app-dash-category__filter { margin-bottom: 14px; }
+.app-dash-category__filter .app-seg { width: 100%; }
 .chart-legend--lines { height: 30px; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 16px; font-size: .8rem; }
 .chart-legend__line { display: inline-block; width: 18px; height: 4px; border-radius: 3px; border: 1.5px solid var(--lb-night); }
 .chart-fade { animation: chart-fade .5s ease-out both; }

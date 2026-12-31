@@ -52,6 +52,26 @@ class TransactionSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['user']
 
+    def validate(self, attrs):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        tx_type = attrs.get('transaction_type', getattr(self.instance, 'transaction_type', None))
+        requiring_category = self.instance is None or 'category' in attrs
+        category = attrs.get('category', getattr(self.instance, 'category', None))
+        if requiring_category and category is None:
+            raise serializers.ValidationError({'category': 'La categoría es obligatoria.'})
+        if category is not None:
+            if user is not None and category.user_id != user.id:
+                raise serializers.ValidationError({'category': 'Esta categoría no te pertenece.'})
+            if tx_type and category.transaction_type != tx_type:
+                raise serializers.ValidationError({
+                    'category': 'La categoría no corresponde al tipo de movimiento.',
+                })
+        account = attrs.get('account', getattr(self.instance, 'account', None))
+        if account is not None and user is not None and account.user_id != user.id:
+            raise serializers.ValidationError({'account': 'Esta cuenta no te pertenece.'})
+        return attrs
+
     def _paid(self, obj):
         # Usa el caché de prefetch_related y calcula la suma una sola vez por objeto.
         if not hasattr(obj, '_paid_total'):

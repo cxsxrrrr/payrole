@@ -4,6 +4,7 @@ from django.db.models import Count, DecimalField, Q, Sum
 from django.db.models.functions import Coalesce
 
 from accounts.models import User
+from accounts.services import resolve_user_by_email
 
 from .models import (
     ExpenseShare, GroupMember, Notification, SplitExpense, SplitGroup,
@@ -247,7 +248,7 @@ def invite_member_account(group, invited_by, member):
     email = (member.email or '').strip().lower()
     if not email or invited_by is None:
         return None
-    target = User.objects.filter(email__iexact=email).first()
+    target = resolve_user_by_email(email)
     if target is None or target.id == invited_by.id:
         return None
     if group.user_id == target.id or group.members.filter(user_id=target.id).exists():
@@ -270,6 +271,27 @@ def invite_member_account(group, invited_by, member):
         invitation=invitation,
     )
     return invitation
+
+
+def invite_placeholders_for_user(user):
+    """Envía invitaciones pendientes por grupos donde el correo del usuario
+    quedó como miembro manual (sin cuenta) antes de que su correo se sincronizara.
+    """
+    email = (user.email or '').strip()
+    if not email:
+        return 0
+    created = 0
+    members = (
+        GroupMember.objects.filter(user__isnull=True, email__iexact=email)
+        .select_related('group')
+    )
+    for member in members:
+        group = member.group
+        if group.user_id == user.id:
+            continue
+        if invite_member_account(group, group.user, member) is not None:
+            created += 1
+    return created
 
 
 def group_summary(group, user=None):

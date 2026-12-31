@@ -94,8 +94,13 @@ class QueryEfficiencyTests(APITestCase):
         self.assertEqual(res.data['total_income'], 180.0)
         self.assertEqual(res.data['total_expense'], 150.01)  # incluye 10 VES / 970 = 0.0103
         self.assertEqual(res.data['expenses_by_category'], [
-            {'id': None, 'name': 'Sin categoría', 'color': '', 'total': 100.0},
+            {'id': None, 'name': 'Sin categoría', 'color': '', 'total': 150.01},
         ])
+        self.assertGreaterEqual(len(res.data['expenses_category_months']), 2)
+        current_key = timezone.localdate().strftime('%Y-%m')
+        current_month = next(m for m in res.data['expenses_category_months'] if m['month'] == current_key)
+        self.assertEqual(current_month['total'], 100.0)
+        self.assertEqual(current_month['categories'][0]['total'], 100.0)
 
         expected_balance = round(
             1000 + 1000 + 1000 / 970 + 1000 + (1000 * 930 / 970), 2
@@ -231,15 +236,26 @@ class CategoryBreakdownTests(APITestCase):
             amount=Decimal('200'), description='Viejo', date=prev, status='completed',
         )
 
-    def test_expenses_by_category_current_month_converted_to_usd(self):
+    def test_expenses_by_category_all_time_and_by_month_converted_to_usd(self):
         res = self.client.get(reverse('dashboard-summary'), format='json')
         self.assertEqual(res.status_code, 200)
         items = res.data['expenses_by_category']
-        self.assertEqual([i['name'] for i in items], ['Comida', 'Servicios'])
-        self.assertEqual(items[0]['total'], 101.0)
-        self.assertEqual(items[0]['color'], '#1efc70')
-        self.assertEqual(items[1]['total'], 10.0)
-        self.assertEqual(items[1]['color'], '#92fcf8')
+        self.assertEqual([i['name'] for i in items], ['Servicios', 'Comida'])
+        self.assertEqual(items[0]['total'], 210.0)  # 9700 VES + 200 USD (mes anterior)
+        self.assertEqual(items[0]['color'], '#92fcf8')
+        self.assertEqual(items[1]['total'], 101.0)  # 100 USD + 970 VES
+        self.assertEqual(items[1]['color'], '#1efc70')
+
+        months = res.data['expenses_category_months']
+        self.assertEqual(len(months), 2)
+        current_key = timezone.localdate().strftime('%Y-%m')
+        self.assertEqual(months[0]['month'], current_key)
+        self.assertEqual(months[0]['total'], 111.0)
+        self.assertEqual([c['name'] for c in months[0]['categories']], ['Comida', 'Servicios'])
+        self.assertEqual(months[0]['categories'][0]['total'], 101.0)
+        self.assertEqual(months[0]['categories'][1]['total'], 10.0)
+        self.assertEqual(months[1]['total'], 200.0)
+        self.assertEqual(months[1]['categories'][0]['name'], 'Servicios')
 
 
 class PaginationTests(APITestCase):

@@ -178,32 +178,56 @@ class PaymentFlowTests(APITestCase):
         self.assertEqual(user.first_name, 'Ana')
         self.assertEqual(user.last_name, 'Pérez')
 
-    def test_me_sync_adopts_legacy_account_with_same_email(self):
+    def test_me_sync_merges_legacy_account_with_same_email(self):
+        from transactions.models import Category, Transaction
         legacy = User.objects.create_user(
             username='legacy', email='legacy@test.com', password='S3gura#123'
         )
-        legacy.accounts.create(name='Banco', account_type='bank', currency='USD', balance=10)
+        legacy_account = legacy.accounts.create(name='Banco', account_type='bank', currency='USD', balance=10)
+        cat_legacy = Category.objects.create(user=legacy, name='Comida', transaction_type='expense')
+        cat_shared = Category.objects.create(user=legacy, name='Servicios', transaction_type='expense')
+
         placeholder = User.objects.create_user(
             username='clerk-xyz', email='clerk-xyz@clerk.payrole.local', password='S3gura#123'
         )
         placeholder.clerk_id = 'user_clerk_xyz'
         placeholder.save(update_fields=['clerk_id'])
+        placeholder_account = placeholder.accounts.create(name='Otra', account_type='cash', currency='USD', balance=5)
+        cat_placeholder = Category.objects.create(user=placeholder, name='Servicios', transaction_type='expense')
+
+        Transaction.objects.create(
+            user=legacy, account=legacy_account, category=cat_legacy, transaction_type='expense',
+            amount=Decimal('12'), description='Vieja', date=timezone.now(), status='completed',
+        )
+        Transaction.objects.create(
+            user=legacy, account=legacy_account, category=cat_shared, transaction_type='expense',
+            amount=Decimal('8'), description='Compartida', date=timezone.now(), status='completed',
+        )
+
         client = self.client_class()
         client.force_authenticate(user=placeholder)
         res = client.post('/api/accounts/users/me_sync/', {'email': 'legacy@test.com'}, format='json')
         self.assertEqual(res.status_code, 200, res.data)
         self.assertTrue(res.data['merged'])
-        self.assertEqual(res.data['user']['id'], legacy.id)
-        legacy.refresh_from_db()
+        self.assertEqual(res.data['user']['id'], placeholder.id)
         placeholder.refresh_from_db()
-        self.assertEqual(legacy.clerk_id, 'user_clerk_xyz')
-        self.assertIsNone(placeholder.clerk_id)
+        self.assertEqual(placeholder.email, 'legacy@test.com')
+        self.assertFalse(User.objects.filter(pk=legacy.pk).exists())
+        self.assertTrue(placeholder.accounts.filter(pk=legacy_account.pk).exists())
+        self.assertTrue(placeholder.accounts.filter(pk=placeholder_account.pk).exists())
+        self.assertEqual(Transaction.objects.filter(user=placeholder).count(), 2)
+        # Categoría duplicada: se reutiliza la del usuario activo
+        self.assertEqual(Category.objects.filter(user=placeholder, name='Servicios', transaction_type='expense').count(), 1)
+        self.assertEqual(
+            Transaction.objects.get(description='Compartida').category_id, cat_placeholder.id,
+        )
+        self.assertTrue(Category.objects.filter(user=placeholder, name='Comida').exists())
+
         # Una segunda llamada ya no vuelve a fusionar
-        client2 = self.client_class()
-        client2.force_authenticate(user=legacy)
-        res2 = client2.post('/api/accounts/users/me_sync/', {'email': 'legacy@test.com'}, format='json')
+        res2 = client.post('/api/accounts/users/me_sync/', {'email': 'legacy@test.com'}, format='json')
         self.assertEqual(res2.status_code, 200)
         self.assertFalse(res2.data['merged'])
+
 
     def test_account_payment_fields_validation_and_unique_default(self):
         second = self.client.post(reverse('account-list'), {
@@ -389,8 +413,16 @@ class LedgerBalanceTests(APITestCase):
         self.user = User.objects.create_user(username='u6', email='u6@test.com', password='S3gura#123')
         self.client.force_authenticate(user=self.user)
         self.account = self.user.accounts.create(name='Banco', account_type='bank', currency='USD', balance=Decimal('1000'))
+        from transactions.models import Category
+        self.category = Category.objects.create(user=self.user, name='Prueba', transaction_type='expense')
 
     def tx(self, ttype, amount, state='completed'):
+        from transactions.models import Category
+        category = self.category
+        if ttype == 'income':
+            category, _ = Category.objects.get_or_create(
+                user=self.user, name='Ingresos', transaction_type='income',
+            )
         res = self.client.post(reverse('transaction-list'), {
             'transaction_type': ttype,
             'amount': str(amount),
@@ -398,6 +430,7 @@ class LedgerBalanceTests(APITestCase):
             'date': timezone.now().isoformat(),
             'status': state,
             'account': self.account.id,
+            'category': category.id,
         }, format='json')
         self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
         return res.data['id']

@@ -6,6 +6,11 @@ class User(AbstractUser):
     email = models.EmailField(unique=True, null=True, blank=True)
     clerk_id = models.CharField(max_length=64, null=True, blank=True, unique=True, help_text='ID del usuario en Clerk')
     default_currency = models.CharField(max_length=10, default='USD')
+    telegram_chat_id = models.BigIntegerField(null=True, blank=True, unique=True)
+    telegram_username = models.CharField(max_length=64, blank=True)
+    telegram_link_code = models.CharField(max_length=32, blank=True, db_index=True)
+    telegram_link_expires_at = models.DateTimeField(null=True, blank=True)
+    telegram_linked_at = models.DateTimeField(null=True, blank=True)
 
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['username']

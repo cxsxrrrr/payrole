@@ -202,6 +202,15 @@ CORS_ALLOWED_ORIGINS = [
 RESEND_API_KEY = os.getenv('RESEND_API_KEY', '')
 RESEND_FROM = os.getenv('RESEND_FROM', 'Payrole <onboarding@resend.dev>')
 
+# Telegram (recordatorios por bot)
+TELEGRAM_BOT_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN', '').strip()
+TELEGRAM_BOT_USERNAME = os.getenv('TELEGRAM_BOT_USERNAME', 'payrolevebot').strip().lstrip('@')
+TELEGRAM_WEBHOOK_SECRET = os.getenv('TELEGRAM_WEBHOOK_SECRET', '').strip()
+TELEGRAM_WEBHOOK_URL = os.getenv(
+    'TELEGRAM_WEBHOOK_URL',
+    'https://payrole.89.33.6.11.nip.io/api/reminders/telegram/webhook/',
+).strip()
+
 # Clerk (auth)
 CLERK_JWT_ISSUER = os.getenv('CLERK_JWT_ISSUER', 'https://awaited-lizard-6665.clerk.accounts.dev')
 CLERK_SECRET_KEY = os.getenv('CLERK_SECRET_KEY', '')

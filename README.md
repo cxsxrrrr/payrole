@@ -110,6 +110,34 @@ cd frontend && npm run build        # verificación de compilación
    (`run_due_reminders`), o a mano: `python manage.py run_reminders`.
 5. Cada recordatorio pendiente tiene botón **"Enviar"** para probar el envío al instante.
 
+## Recordatorios por Telegram (bot @payrolevebot)
+
+1. En el chat con [@BotFather](https://t.me/BotFather) crea/obtén el token del bot.
+2. En `backend/.env` agrega:
+   ```
+   TELEGRAM_BOT_TOKEN=123456:ABC...
+   TELEGRAM_BOT_USERNAME=payrolevebot
+   TELEGRAM_WEBHOOK_URL=https://payrole.89.33.6.11.nip.io/api/reminders/telegram/webhook/
+   # Opcional: TELEGRAM_WEBHOOK_SECRET=... (si falta se deriva del token)
+   ```
+3. Aplica la migración (`python manage.py migrate`) y reinicia el backend.
+4. Registra el webhook una sola vez:
+   ```bash
+   python manage.py set_telegram_webhook
+   # consultar: python manage.py set_telegram_webhook --info
+   ```
+5. En la app: **Recordatorios → Recordatorios por Telegram → Conectar Telegram**.
+   Abre el enlace en Telegram y pulsa **Iniciar** (o envía `/start CÓDIGO`). La app
+   detecta la conexión automáticamente y muestra el chat enlazado.
+6. Cada recordatorio vencido se envía por Telegram al chat del dueño de la cuenta
+   (botones **Hecho** y **Posponer 1 día** dentro del mensaje). Si la cuenta no
+   tiene Telegram enlazado, se usa el respaldo por email de Resend. También puedes
+   probar con **Enviar prueba** o **Enviar** en cada recordatorio.
+
+Comandos del bot: `/start CÓDIGO`, `/estado`, `/desenlazar`, `/ayuda`. Un chat de
+Telegram solo puede estar enlazado a una cuenta a la vez y cada usuario solo
+recibe sus propios recordatorios.
+
 ## Calendario de pagos
 
 Pestaña **Calendario**: vista mensual con servicios, pagos pendientes y

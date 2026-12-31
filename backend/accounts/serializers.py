@@ -6,9 +6,18 @@ from .models import User, Account
 
 
 class UserSerializer(serializers.ModelSerializer):
+    telegram_linked = serializers.SerializerMethodField()
+
     class Meta:
         model = User
-        fields = ['id', 'email', 'username', 'default_currency', 'first_name', 'last_name']
+        fields = [
+            'id', 'email', 'username', 'default_currency', 'first_name', 'last_name',
+            'telegram_linked', 'telegram_username',
+        ]
+        read_only_fields = ['telegram_linked', 'telegram_username']
+
+    def get_telegram_linked(self, obj):
+        return bool(obj.telegram_chat_id)
 
 
 class RegisterSerializer(serializers.ModelSerializer):

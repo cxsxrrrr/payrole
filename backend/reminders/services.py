@@ -84,17 +84,41 @@ def send_reminder_email(reminder):
         return 'provider_error'
 
 
-def send_due_reminder_emails():
-    """Manda email a los recordatorios pendientes cuya fecha ya pasó."""
+def send_due_reminder_notifications():
+    """Envía los recordatorios vencidos por Telegram y usa email como respaldo."""
+    from .telegram import send_reminder_telegram
+
     sent = 0
     skipped = 0
-    for reminder in Reminder.objects.filter(status='pending', due_date__lte=timezone.now()).select_related('user', 'service'):
-        result = send_reminder_email(reminder)
+    by_telegram = 0
+    by_email = 0
+    queryset = (
+        Reminder.objects.filter(status='pending', due_date__lte=timezone.now())
+        .select_related('user', 'service')
+    )
+    for reminder in queryset:
+        result = send_reminder_telegram(reminder)
         if result == 'sent':
             sent += 1
+            by_telegram += 1
+            continue
+        email_result = send_reminder_email(reminder)
+        if email_result == 'sent':
+            sent += 1
+            by_email += 1
         else:
             skipped += 1
-    return {'sent': sent, 'skipped': skipped}
+    return {
+        'sent': sent,
+        'skipped': skipped,
+        'telegram': by_telegram,
+        'email': by_email,
+    }
+
+
+def send_due_reminder_emails():
+    """Compatibilidad: despacha por Telegram con respaldo de email."""
+    return send_due_reminder_notifications()
 
 
 def process_due_reminders():

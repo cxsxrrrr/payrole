@@ -24,8 +24,9 @@ from .serializers import (
     SplitSettlementSerializer,
 )
 from .services import (
-    global_summary, group_summary, member_is_self, member_name_for_user,
-    self_balances_by_group, user_display_name, user_in_group, visible_groups,
+    global_summary, group_summary, invite_member_account, member_is_self,
+    member_name_for_user, self_balances_by_group, user_display_name,
+    user_in_group, visible_groups,
 )
 
 
@@ -84,6 +85,8 @@ class SplitGroupViewSet(viewsets.ModelViewSet):
             name=name,
             email=(serializer.validated_data.get('email') or '').strip(),
         )
+        # Si el correo pertenece a una cuenta de Payrole, se invita al instante.
+        invite_member_account(group, request.user, member)
         return Response(
             GroupMemberSerializer(member, context={'request': request, 'group': group}).data,
             status=status.HTTP_201_CREATED,

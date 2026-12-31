@@ -3,7 +3,12 @@ from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 from django.db.models import Count, DecimalField, Q, Sum
 from django.db.models.functions import Coalesce
 
-from .models import ExpenseShare, GroupMember, SplitExpense, SplitGroup, SplitSettlement
+from accounts.models import User
+
+from .models import (
+    ExpenseShare, GroupMember, Notification, SplitExpense, SplitGroup,
+    SplitInvitation, SplitSettlement,
+)
 
 TWOPLACES = Decimal('0.01')
 ZERO = Decimal('0.00')
@@ -229,6 +234,42 @@ def member_name_for_user(user, group):
         name = base[: 100 - len(suffix)] + suffix
         counter += 1
     return name
+
+
+def invite_member_account(group, invited_by, member):
+    """Si el correo del miembro pertenece a una cuenta de Payrole (distinta del
+    creador y que aún no está en el grupo), crea la invitación pendiente y su
+    notificación. Devuelve la invitación creada o None.
+
+    Se usa al crear un grupo o al añadir un miembro manual con correo, para que
+    poner el correo de una cuenta existente notifique igual que «Invitar por correo».
+    """
+    email = (member.email or '').strip().lower()
+    if not email or invited_by is None:
+        return None
+    target = User.objects.filter(email__iexact=email).first()
+    if target is None or target.id == invited_by.id:
+        return None
+    if group.user_id == target.id or group.members.filter(user_id=target.id).exists():
+        return None
+    if SplitInvitation.objects.filter(
+        group=group, invited_user=target, status='pending',
+    ).exists():
+        return None
+    invitation = SplitInvitation.objects.create(
+        group=group,
+        invited_by=invited_by,
+        invited_user=target,
+        member=member,
+    )
+    Notification.objects.create(
+        user=target,
+        kind='split_invitation',
+        title='Invitación a gastos compartidos',
+        message=f'{user_display_name(invited_by)} te invitó al grupo «{group.name}».',
+        invitation=invitation,
+    )
+    return invitation
 
 
 def group_summary(group, user=None):

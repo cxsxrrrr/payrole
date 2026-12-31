@@ -1085,7 +1085,7 @@ function SplitGroupDetail({ groupId }) {
             </div>
             <div className="list">
               {summary.members.map((m, i) => (
-                <div key={m.id} className="list-row">
+                <div key={m.id} className="list-row split-balance-row">
                   <span className={`tile ${AVATAR_TONES[i % AVATAR_TONES.length]}`} aria-hidden="true">
                     {initialOf(m.name)}
                   </span>
@@ -1114,7 +1114,7 @@ function SplitGroupDetail({ groupId }) {
               ) : (
                 <div className="list">
                   {summary.suggestions.map((s, i) => (
-                    <div key={`${s.from_member}-${s.to_member}-${i}`} className="list-row">
+                    <div key={`${s.from_member}-${s.to_member}-${i}`} className="list-row split-suggest-row">
                       <div className="list-row__body">
                         <p className="list-row__title split-suggest-title">
                           <span>{s.from_name}</span>
@@ -1149,7 +1149,7 @@ function SplitGroupDetail({ groupId }) {
             </div>
             <div className="list">
               {members.map((m, i) => (
-                <div key={m.id} className="list-row">
+                <div key={m.id} className="list-row split-member-row">
                   <span className={`tile ${AVATAR_TONES[i % AVATAR_TONES.length]}`} aria-hidden="true">
                     {initialOf(m.name)}
                   </span>
@@ -1232,8 +1232,10 @@ function SplitGroupDetail({ groupId }) {
                           <span>{s.to_name}</span>
                         </p>
                         <p className="list-row__meta">
-                          {new Date(s.date).toLocaleDateString('es-VE', { day: 'numeric', month: 'short', year: 'numeric' })}
-                          {s.notes && <span>· {s.notes}</span>}
+                          <span className="list-row__meta__text">
+                            {new Date(s.date).toLocaleDateString('es-VE', { day: 'numeric', month: 'short', year: 'numeric' })}
+                            {s.notes ? `\u00A0· ${s.notes}` : ''}
+                          </span>
                         </p>
                       </div>
                       <div className="split-payment-right">

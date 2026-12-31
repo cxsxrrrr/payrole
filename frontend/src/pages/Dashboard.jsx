@@ -337,7 +337,7 @@ export default function Dashboard() {
         <div className="lb-panel">
           {recent.length > 0 ? (
             recent.map((t) => (
-              <div key={t.id} className="lb-row">
+              <div key={t.id} className="lb-row app-recent-row">
                 <span>
                   <b>{t.description}</b>
                   <small className="lb-label">

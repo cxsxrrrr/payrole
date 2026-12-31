@@ -8,7 +8,7 @@ from rest_framework.test import APITestCase
 
 from accounts.models import User
 
-from .models import GroupMember, SplitExpense, SplitGroup
+from .models import GroupMember, SplitExpense, SplitGroup, SplitInvitation
 from .services import allocate_amount, compute_shares
 
 
@@ -344,7 +344,7 @@ class SplitInvitationTests(APITestCase):
             'description': 'Playa',
             'currency': 'USD',
             'my_name': 'Ana',
-            'new_members': [{'name': 'Luis', 'email': 'guest@test.com'}],
+            'new_members': [{'name': 'Luis'}],
         }, format='json')
         self.assertEqual(res.status_code, 201, res.data)
         self.group_id = res.data['id']
@@ -353,6 +353,10 @@ class SplitInvitationTests(APITestCase):
         self.assertTrue(self.me['is_self'])
         self.assertTrue(self.me['has_account'])
         self.assertFalse(self.placeholder['has_account'])
+        # El placeholder tiene el correo de una cuenta existente; se asigna por ORM
+        # para que estos tests cubran la invitación explícita (el alta por API ya
+        # auto-invita cuando el correo pertenece a una cuenta de Payrole).
+        GroupMember.objects.filter(pk=self.placeholder['id']).update(email='guest@test.com')
 
     def invite(self, email='guest@test.com', client=None):
         return (client or self.owner_client).post(
@@ -362,6 +366,74 @@ class SplitInvitationTests(APITestCase):
     def accept(self, invitation_id, client=None):
         return (client or self.guest_client).post(
             reverse('split-invitation-accept', args=[invitation_id]), format='json',
+        )
+
+    def test_create_group_with_existing_account_email_auto_invites(self):
+        res = self.owner_client.post(reverse('split-group-list'), {
+            'name': 'Nuevo',
+            'currency': 'USD',
+            'my_name': 'Ana',
+            'new_members': [
+                {'name': 'Luis', 'email': 'guest@test.com'},
+                {'name': 'Luis bis', 'email': 'GUEST@test.com'},
+                {'name': 'Sin cuenta', 'email': 'nadie@example.com'},
+                {'name': 'Yo misma', 'email': 'owner@test.com'},
+            ],
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        group_id = res.data['id']
+        invitations = SplitInvitation.objects.filter(
+            group_id=group_id, invited_user=self.guest, status='pending',
+        )
+        self.assertEqual(invitations.count(), 1)
+        invitation = invitations.first()
+        self.assertEqual(invitation.member.email.lower(), 'guest@test.com')
+        self.assertFalse(
+            SplitInvitation.objects.filter(group_id=group_id, invited_user=self.owner).exists()
+        )
+
+        notifs = self.guest_client.get(reverse('notification-list'), format='json').data
+        self.assertEqual(len(notifs), 1)
+        self.assertEqual(notifs[0]['kind'], 'split_invitation')
+        self.assertEqual(notifs[0]['invitation']['group'], group_id)
+        self.assertEqual(notifs[0]['invitation']['group_name'], 'Nuevo')
+        self.assertIn('Nuevo', notifs[0]['message'])
+
+        # Al aceptar, el invitado queda vinculado al miembro placeholder y ve el grupo
+        accepted = self.accept(invitation.id)
+        self.assertEqual(accepted.status_code, 200, accepted.data)
+        self.assertEqual(accepted.data['group_id'], group_id)
+        detail = self.guest_client.get(
+            reverse('split-group-detail', args=[group_id]), format='json',
+        )
+        self.assertEqual(detail.status_code, 200)
+        linked = next(m for m in detail.data['members'] if m['email'].lower() == 'guest@test.com')
+        self.assertTrue(linked['has_account'])
+        self.assertTrue(linked['is_self'])
+        self.assertEqual(
+            self.guest_client.get(reverse('split-group-list'), format='json').data['count'], 1,
+        )
+
+    def test_add_member_with_existing_account_email_sends_invitation(self):
+        res = self.owner_client.post(
+            f'/api/splits/groups/{self.group_id}/members/',
+            {'name': 'Eva', 'email': 'stranger@test.com'}, format='json',
+        )
+        self.assertEqual(res.status_code, 201, res.data)
+        notifs = self.stranger_client.get(reverse('notification-list'), format='json').data
+        self.assertEqual(len(notifs), 1)
+        self.assertEqual(notifs[0]['kind'], 'split_invitation')
+        self.assertEqual(notifs[0]['invitation']['invited_email'], 'stranger@test.com')
+        self.assertEqual(notifs[0]['invitation']['group'], self.group_id)
+
+        # El propio correo del creador no genera invitación
+        own = self.owner_client.post(
+            f'/api/splits/groups/{self.group_id}/members/',
+            {'name': 'Otra', 'email': 'owner@test.com'}, format='json',
+        )
+        self.assertEqual(own.status_code, 201, own.data)
+        self.assertFalse(
+            SplitInvitation.objects.filter(group_id=self.group_id, invited_user=self.owner).exists()
         )
 
     def test_invite_validation_and_notification_creation(self):

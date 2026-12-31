@@ -7,7 +7,10 @@ from .models import (
     ExpenseShare, GroupMember, Notification, SplitExpense, SplitGroup,
     SplitInvitation, SplitSettlement,
 )
-from .services import compute_shares, member_is_self, user_display_name, user_in_group
+from .services import (
+    compute_shares, invite_member_account, member_is_self, user_display_name,
+    user_in_group,
+)
 
 
 class GroupMemberSerializer(serializers.ModelSerializer):
@@ -169,7 +172,12 @@ class SplitGroupSerializer(serializers.ModelSerializer):
                 name=item['name'].strip(),
                 email=(item.get('email') or '').strip(),
             ))
-        GroupMember.objects.bulk_create(members)
+        created_members = GroupMember.objects.bulk_create(members)
+        # Si el correo de un miembro añadido pertenece a una cuenta de Payrole,
+        # se le envía una invitación pendiente (y su notificación) al instante.
+        for member in created_members:
+            if not member.is_self:
+                invite_member_account(group, user, member)
         return group
 
     def update(self, instance, validated_data):

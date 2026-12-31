@@ -222,7 +222,7 @@ export default function Services() {
                       </span>
                     </p>
                   </div>
-                  <div className="entity-card__actions">
+                  <div className="entity-card__actions entity-card__actions--pay">
                     {s.status === 'active' && (
                       <Button
                         variant="emerald"

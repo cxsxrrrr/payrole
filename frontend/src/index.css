@@ -295,7 +295,8 @@ img, svg { max-width: 100%; }
 .list-row__body { flex: 1 1 140px; min-width: 0; }
 .list-row__title { font-size: .92rem; font-weight: 600; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-row__title--wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; white-space: normal; }
-.list-row__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: .78rem; color: var(--lb-muted); line-height: 1.45; }
+.list-row__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: .78rem; color: var(--lb-muted); line-height: 1.45; overflow-wrap: anywhere; }
+.list-row__meta__text { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .list-row__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
 
 /* ── Tarjetas de entidad (servicios, cuentas, grupos) ──── */
@@ -405,29 +406,37 @@ img, svg { max-width: 100%; }
 }
 .lb-input::placeholder, .lb-textarea::placeholder { color: var(--lb-muted); opacity: 1; }
 .lb-input {
-  background: var(--lb-sheet);
+  background-color: var(--lb-sheet);
   color: var(--lb-ink);
   border: var(--lb-line) solid var(--lb-edge);
   border-radius: var(--lb-r-paper);
   min-height: 48px;
 }
-.lb-input:hover { background: var(--lb-sheet); border-color: var(--lb-muted); }
+.lb-input:hover { background-color: var(--lb-sheet); border-color: var(--lb-muted); }
 .lb-input:focus-visible {
   outline: none;
   translate: -2px -2px;
   box-shadow: 5px 5px 0 var(--lb-cobalt), 5px 5px 0 var(--lb-line) var(--lb-cast-edge);
 }
 .lb-textarea { width: 100%; min-height: 92px; padding: 11px 14px; resize: vertical; }
-.lb-select {
+.lb-input.lb-select {
   appearance: none;
   padding-right: 42px;
+  background-color: var(--lb-sheet);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f5f5f0' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 14px center;
   background-size: 16px;
 }
-:root[data-lb-theme="light"] .lb-select {
+:root[data-lb-theme="light"] .lb-input.lb-select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+.lb-input.lb-select:hover,
+.lb-input.lb-select:focus-visible {
+  background-color: var(--lb-sheet);
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 16px;
 }
 .lb-select option { background: var(--lb-sheet); color: var(--lb-ink); }
 .lb-input:disabled { opacity: .55; cursor: not-allowed; }
@@ -734,7 +743,7 @@ img, svg { max-width: 100%; }
   .split-member-input-row .app-iconbtn { justify-self: center; }
 }
 .member-add-form { display: grid; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--lb-edge); }
-.split-share-list { display: grid; gap: 8px; }
+.split-share-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .split-share-row {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   padding: 8px 10px;
@@ -748,7 +757,8 @@ img, svg { max-width: 100%; }
 .split-share-input { width: 7.5rem; min-height: 40px; padding: 6px 10px; font-size: .86rem; }
 .split-share-suffix { font-size: .78rem; color: var(--lb-muted); }
 .split-share-preview { margin-left: auto; font-size: .82rem; font-weight: 600; white-space: nowrap; }
-.split-preview-row { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.split-preview-row { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; max-width: 100%; }
+.split-preview-row .lb-tag { white-space: normal; line-height: 1.35; border-radius: 12px; text-align: right; }
 .split-summary-values { display: grid; gap: 2px; }
 
 /* ── Accesibilidad / movimiento ───────────────────────── */
@@ -1463,4 +1473,260 @@ a.lb-btn, a.lb-act, a.lb-quick, a.lb-action, a.lb-tile, .lb-link, .app-mobile-br
   .notif-item__actions { width: 100%; }
   .notif-item__actions .lb-btn { flex: 1 1 auto; }
   .lb-cluster .app-bell__badge { top: -1px; right: -1px; }
+}
+
+/* ==========================================================================
+   Arreglos de UI móvil (<700px): paginador, segmentados, recordatorios,
+   invitaciones pendientes, modales y calendario compacto
+   ========================================================================== */
+@media (max-width: 699px) {
+  /* Segmentados: crecen si sobra espacio, pero nunca se encogen recortando
+     el texto; si no caben, se deslizan horizontalmente */
+  .app-seg { width: 100%; }
+  .app-seg .lb-seg__item { flex: 1 0 auto; padding: 0 6px; font-size: .82rem; }
+
+  /* Paginador: una sola fila; si hay muchas páginas se desliza */
+  .app-pager { padding: 12px 12px; gap: 8px; }
+  .app-pager--standalone { padding: 0; }
+  .app-pager__nav {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    max-width: 100%;
+    overflow-x: auto;
+    gap: 4px;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .app-pager__nav::-webkit-scrollbar { display: none; }
+  .app-pagebtn { flex: 0 0 40px; }
+
+  /* Recordatorios: cuerpo a todo el ancho; las acciones primarias ocupan su
+     propia fila (3 botones iguales) y editar/borrar quedan juntos a la
+     derecha en la fila siguiente, sin iconos sueltos */
+  .reminder-row {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    align-items: start;
+    gap: 8px 10px;
+  }
+  .reminder-row .list-row__body { min-width: 0; width: auto; }
+  .reminder-row .list-row__actions {
+    grid-column: 1 / -1;
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .reminder-row .list-row__actions .lb-btn {
+    flex: 1 1 calc((100% - 12px) / 3);
+    min-width: 0;
+    padding-inline: .5em;
+    font-size: .76rem;
+  }
+  .reminder-row .list-row__actions .lb-btn__label { gap: .3em; }
+  .reminder-row .list-row__actions .lb-btn svg { display: none; }
+  .reminder-row .list-row__actions .icon-btn { flex: none; }
+
+  /* Invitaciones pendientes dentro del grupo */
+  .split-invite-list .list-row { flex-wrap: nowrap; gap: 8px; }
+  .split-invite-list .list-row__body { flex: 1 1 80px; min-width: 0; }
+  .split-invite-list .list-row__title,
+  .split-invite-list .list-row__meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .split-invite-list .lb-tag, .split-invite-list .icon-btn { flex: none; }
+
+  /* Tablas anchas: desplazamiento horizontal real dentro de la tarjeta */
+  .table-wrap .table { min-width: 640px; }
+
+  /* Modales: pie de acciones siempre visible */
+  .app-modal__dialog { padding: 20px 18px 16px; }
+  .app-modal__dialog .form-grid { gap: 12px; }
+  .app-modal__actions {
+    position: sticky;
+    bottom: -16px;
+    z-index: 3;
+    margin: 4px -18px -16px;
+    padding: 12px 18px calc(14px + env(safe-area-inset-bottom));
+    background: var(--lb-sheet);
+    border-top: 1px solid var(--lb-edge);
+    box-shadow: 0 -10px 18px -16px rgb(0 0 0 / .8);
+  }
+  .app-modal__actions .lb-btn { flex: 1 1 auto; }
+
+  /* Pagos: métodos con las acciones al lado; si no caben, pasan debajo
+     alineadas a la derecha en lugar de quedar sueltas a la izquierda */
+  .method-card .list-row__body { flex: 1 1 100px; min-width: 0; }
+  .method-card__name > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .method-card .row-actions { flex: none; margin-left: auto; }
+
+  /* Servicios: acciones de tarjeta compactas para que quepan en una fila */
+  .entity-card__actions--pay { gap: 6px; }
+  .entity-card__actions--pay .lb-btn { padding-inline: .7em; font-size: .84rem; }
+  .entity-card__actions--pay .lb-btn.grow { flex: 1 1 auto; min-width: 0; }
+
+  /* Gastos compartidos: el badge de saldo va debajo del texto, alineado
+     con el cuerpo (no pegado al borde izquierdo de la fila) */
+  .split-balance-row {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    align-items: start;
+    gap: 6px 10px;
+  }
+  .split-balance-row > .tile { grid-row: 1 / span 2; align-self: center; }
+  .split-balance-row > .list-row__body { grid-column: 2; width: auto; }
+  .split-balance-row > .lb-tag { grid-column: 2; justify-self: start; }
+  .split-suggest-row .lb-btn { margin-left: auto; }
+  .split-member-row .list-row__body { flex: 1 1 100px; }
+
+  /* Dashboard móvil: movimiento reciente en dos líneas limpias
+     (descripción arriba; fecha y monto debajo) */
+  .app-dash-mobile .app-recent-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: 12px;
+    row-gap: 2px;
+  }
+  .app-dash-mobile .app-recent-row > span { display: contents; }
+  .app-dash-mobile .app-recent-row > span > b {
+    grid-column: 1 / -1;
+    font-size: .95rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .app-dash-mobile .app-recent-row > span > small {
+    grid-column: 1;
+    grid-row: 2;
+    margin-top: 0;
+    font-size: .78rem;
+  }
+  .app-dash-mobile .app-recent-row > b {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+    font-size: .82rem;
+  }
+  .reminder-row .list-row__meta,
+  .calendar-upcoming-row .list-row__meta { align-items: flex-start; }
+  .reminder-row .list-row__meta > svg,
+  .calendar-upcoming-row .list-row__meta > svg { flex: none; margin-top: 3px; }
+
+  /* Calendario compacto: mes completo en 7 columnas + detalle del día */
+  .lb-panel.calendar-shell,
+  .lb-shell .lb-panel.calendar-shell { padding: 14px 10px 14px; }
+  .calendar-shell .card-head { padding-inline: 4px; margin-bottom: 10px; }
+  .calendar-shell .calendar-scroll { overflow-x: visible; }
+  .calendar-shell .calendar { min-width: 0; width: 100%; }
+  .month-nav { flex-wrap: nowrap; gap: 6px; }
+  .month-nav .month-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: .88rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .month-nav .lb-btn { flex: none; padding-inline: .7em; }
+  .calendar__grid--compact .calendar__cell--btn {
+    appearance: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    min-height: 68px;
+    padding: 7px 2px 6px;
+    border-radius: 0;
+    border: 0;
+    border-right: 1px solid var(--lb-edge);
+    border-bottom: 1px solid var(--lb-edge);
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+    color: var(--lb-ink);
+    font: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .calendar__grid--compact .calendar__cell--btn:nth-child(7n) { border-right: 0; }
+  .calendar__grid--compact .calendar__cell--btn:nth-last-child(-n + 7) { border-bottom: 0; }
+  .calendar__grid--compact .calendar__cell--btn.calendar__cell--outside { background-color: rgb(var(--lb-paper) / .45); }
+  .calendar__grid--compact .calendar__cell--btn.calendar__cell--today {
+    background-color: rgb(252 216 0 / .12);
+    background-image: radial-gradient(90% 90% at 50% 0%, rgb(252 216 0 / .28), transparent 65%);
+    box-shadow: inset 0 0 0 1.5px rgb(252 216 0 / .5);
+  }
+  .calendar__grid--compact .calendar__cell--btn.calendar__cell--selected {
+    background-color: rgb(146 252 248 / .16);
+    background-image: radial-gradient(90% 90% at 50% 0%, rgb(146 252 248 / .3), transparent 65%);
+    box-shadow: inset 0 0 0 1.5px var(--lb-cobalt);
+  }
+  .calendar__grid--compact .calendar__num { width: 24px; height: 24px; font-size: .74rem; }
+  .calendar__dots {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 10px;
+  }
+  .cal-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    border: 1px solid var(--lb-edge);
+    flex: none;
+  }
+  .cal-dot--service { background: var(--lb-cobalt); }
+  .cal-dot--payment { background: var(--lb-mint); }
+  .cal-dot--reminder { background: var(--lb-lemon); }
+  .cal-dot--overdue { background: var(--lb-pink); }
+  .calendar__dots em { font-style: normal; font-size: .58rem; font-weight: 600; color: var(--lb-muted); line-height: 1; }
+  .calendar-day-panel {
+    display: grid;
+    gap: 4px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--lb-edge);
+  }
+  .calendar-day-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+  .calendar-day-head .section-label { margin: 0; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+  .calendar-day-head .section-label:last-child { flex: none; margin-left: auto; white-space: nowrap; }
+  .calendar-day-panel .entity-card__note { white-space: normal; padding-bottom: 4px; }
+  .calendar-day-list .list-row { padding: 10px 0; align-items: center; }
+  .calendar-day-list .list-row:first-child { border-top: 0; }
+  .cal-day-row { text-decoration: none; color: var(--lb-ink); gap: 8px 10px; }
+  .cal-day-row .tile { width: 36px; height: 36px; flex: none; }
+  .cal-day-row .list-row__body { min-width: 0; }
+  .cal-day-row .list-row__title { white-space: normal; overflow-wrap: anywhere; }
+  .cal-day-row .lb-tag { flex: none; margin-left: auto; }
+  .calendar-upcoming-row { gap: 8px; }
+  .calendar-upcoming-row .list-row__body { flex: 1 1 110px; }
+  .calendar-upcoming-row .lb-tag { flex: none; margin-left: auto; padding-inline: 8px; }
+}
+
+@media (max-width: 360px) {
+  .app-seg .lb-seg__item { padding: 0 5px; font-size: .78rem; }
+  .reminder-row .list-row__actions .lb-btn { font-size: .7rem; padding-inline: .25em; }
+  .month-nav { gap: 4px; }
+  .month-nav .month-label { font-size: .82rem; }
+}
+
+@media (max-width: 340px) {
+  .app-seg .lb-seg__item { padding: 0 3px; font-size: .74rem; }
+  .entity-card__actions--pay { justify-content: flex-end; }
+  .entity-card__actions--pay .lb-btn.grow { flex: 1 1 100%; }
+}
+
+/* Etiquetas de la tabbar: versión corta en pantallas estrechas */
+.lb-tab__short, .lb-tab__tiny { display: none; }
+@media (max-width: 400px) {
+  .lb-tab__full { display: none; }
+  .lb-tab__short { display: inline; }
+  .lb-tab { letter-spacing: 0; }
+}
+@media (max-width: 340px) {
+  .lb-tab__short { display: none; }
+  .lb-tab__tiny { display: inline; }
 }

@@ -175,7 +175,7 @@ export default function Reminders() {
                     ? 'tile--violet'
                     : 'tile--primary';
               return (
-                <article key={r.id} className="list-row animate-fade-up" style={{ '--i': i }}>
+                <article key={r.id} className="list-row reminder-row animate-fade-up" style={{ '--i': i }}>
                   <span className={`tile ${tone}`} aria-hidden="true">
                     {overdue ? <BellRing size={18} /> : <Bell size={18} />}
                   </span>
@@ -189,12 +189,14 @@ export default function Reminders() {
                     <p className="list-row__meta" style={{ marginTop: '0.15rem' }}>{r.message || 'Sin mensaje'}</p>
                     <p className="list-row__meta" style={{ marginTop: '0.15rem' }}>
                       <Clock3 size={12} aria-hidden="true" />
-                      <time dateTime={r.due_date}>
-                        {new Date(r.due_date).toLocaleString('es-VE', {
-                          day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
-                        })}
-                      </time>
-                      {r.service_name && <span>· {r.service_name}</span>}
+                      <span className="list-row__meta__text">
+                        <time dateTime={r.due_date}>
+                          {new Date(r.due_date).toLocaleString('es-VE', {
+                            day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+                          })}
+                        </time>
+                        {r.service_name ? `\u00A0· ${r.service_name}` : ''}
+                      </span>
                     </p>
                   </div>
                   <div className="list-row__actions">

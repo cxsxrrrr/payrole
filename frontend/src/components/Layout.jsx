@@ -35,8 +35,8 @@ const nav = [
 
 const mobileTabs = [
   { path: '/', label: 'Inicio', icon: LayoutDashboard },
-  { path: '/transactions', label: 'Movimientos', icon: ArrowRightLeft },
-  { path: '/calendar', label: 'Calendario', icon: CalendarDays },
+  { path: '/transactions', label: 'Movimientos', shortLabel: 'Movs.', icon: ArrowRightLeft },
+  { path: '/calendar', label: 'Calendario', tinyLabel: 'Calend.', icon: CalendarDays },
   { path: '/accounts', label: 'Cuentas', icon: Landmark },
 ];
 
@@ -340,6 +340,7 @@ export default function Layout() {
                   className="lb-tab"
                   data-path={tab.path}
                   data-value={tab.label}
+                  aria-label={tab.label}
                   aria-current={active ? 'page' : undefined}
                   onClick={() => {
                     handleNavigate(tab.path, 'tab');
@@ -349,7 +350,9 @@ export default function Layout() {
                   onPointerEnter={() => prefetchPage(tab.path)}
                 >
                   <Icon size={22} aria-hidden="true" />
-                  <span>{tab.label}</span>
+                  <span className="lb-tab__full" aria-hidden="true">{tab.label}</span>
+                  <span className="lb-tab__short" aria-hidden="true">{tab.shortLabel || tab.label}</span>
+                  <span className="lb-tab__tiny" aria-hidden="true">{tab.tinyLabel || tab.shortLabel || tab.label}</span>
                 </button>
               );
             })}

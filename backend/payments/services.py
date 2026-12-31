@@ -47,14 +47,12 @@ def advance_cycle_date(service):
 def record_service_expense(payment):
     from transactions.models import Transaction
     from transactions.services import adjust_after_create
-    exists = Transaction.objects.filter(
-        user=payment.user,
-        service_link=payment.service,
-        amount=payment.amount,
-    ).exists()
-    if exists:
+    # Cada pago genera su propio movimiento, aunque sea del mismo servicio y monto.
+    account = payment.account
+    if account is None or account.currency != payment.currency:
+        account = account_for_payment(payment.user, payment.currency)
+    if account is None:
         return None
-    account = account_for_payment(payment.user, payment.currency)
     tx = Transaction.objects.create(
         user=payment.user,
         account=account,

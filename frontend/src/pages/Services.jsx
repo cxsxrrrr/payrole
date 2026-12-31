@@ -16,7 +16,7 @@ const emptyForm = {
   currency: 'USD',
   billing_cycle: 'monthly',
   next_payment_date: new Date().toISOString().slice(0, 10),
-  payment_method: '',
+  account: '',
   status: 'active',
 };
 const PAGE_SIZE = 10;
@@ -30,7 +30,7 @@ const STATUS_TONE = { active: 'emerald', paused: 'amber', cancelled: 'neutral' }
 export default function Services() {
   const notify = useToast();
   const [list, setList] = useState([]);
-  const [methods, setMethods] = useState([]);
+  const [accounts, setAccounts] = useState([]);
   const [filter, setFilter] = useState('');
   const [page, setPage] = useState(1);
   const [count, setCount] = useState(0);
@@ -49,13 +49,13 @@ export default function Services() {
       const reqId = ++reqRef.current;
       return Promise.all([
         getCached('/services/services/', { params: { page: p, status: filter || undefined } }, { ttl: 10000, force }),
-        getAllCached('/payments/payment-methods/', {}, { ttl: 60000, force }),
+        getAllCached('/accounts/accounts/', {}, { ttl: 60000, force }),
       ])
-        .then(([listRes, methodsList]) => {
+        .then(([listRes, accountsList]) => {
           if (reqId !== reqRef.current) return;
           setList(listRes.data.results || listRes.data);
           setCount(listRes.data.count ?? listRes.data.length);
-          setMethods(methodsList);
+          setAccounts(accountsList);
         })
         .catch((err) => {
           if (reqId === reqRef.current) notify(errorMessage(err), 'danger');
@@ -85,7 +85,7 @@ export default function Services() {
     setForm({
       id: s.id, name: s.name, description: s.description, amount: Number(s.amount),
       currency: s.currency, billing_cycle: s.billing_cycle,
-      next_payment_date: s.next_payment_date, payment_method: s.payment_method || '',
+      next_payment_date: s.next_payment_date, account: s.account || '',
       status: s.status,
     });
     setError('');
@@ -96,7 +96,7 @@ export default function Services() {
     setSaving(true);
     setError('');
     try {
-      const payload = { ...form, payment_method: form.payment_method || null };
+      const payload = { ...form, account: form.account || null };
       if (form.id) await api.patch(`/services/services/${form.id}/`, payload);
       else await api.post('/services/services/', payload);
       setModal(false);
@@ -150,6 +150,15 @@ export default function Services() {
   const activeCount = list.filter((s) => s.status === 'active').length;
   const total = list.filter((s) => s.status === 'active').reduce((a, s) => a + Number(s.amount), 0);
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
+  const accountsForCurrency = accounts.filter((a) => a.currency === form.currency);
+  const changeCurrency = (currency) => {
+    setForm((prev) => {
+      const stillValid = accounts.some(
+        (a) => String(a.id) === String(prev.account) && a.currency === currency
+      );
+      return { ...prev, currency, account: stillValid ? prev.account : '' };
+    });
+  };
 
   return (
     <div className="app-page animate-fade-up">
@@ -212,7 +221,7 @@ export default function Services() {
                     </p>
                     <p className="entity-card__meta" style={{ marginTop: '0.35rem' }}>
                       <span>
-                        <strong>{cycleLabel[s.billing_cycle]}</strong> · {s.payment_method_name || 'sin método'}
+                        <strong>{cycleLabel[s.billing_cycle]}</strong> · {s.account_name || 'sin cuenta asignada'}
                       </span>
                       <span>
                         Próximo pago:{' '}
@@ -299,7 +308,7 @@ export default function Services() {
               <Input type="number" step="any" min="0" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
             </Field>
             <Field label="Moneda">
-              <Select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}>
+              <Select value={form.currency} onChange={(e) => changeCurrency(e.target.value)}>
                 {['USD', 'USDT', 'VES', 'BTC', 'EUR'].map((c) => <option key={c}>{c}</option>)}
               </Select>
             </Field>
@@ -314,10 +323,19 @@ export default function Services() {
               <Input type="date" value={form.next_payment_date} onChange={(e) => setForm({ ...form, next_payment_date: e.target.value })} required />
             </Field>
           </div>
-          <Field label="Método de pago" hint="Opcional">
-            <Select value={form.payment_method} onChange={(e) => setForm({ ...form, payment_method: e.target.value })}>
-              <option value="">Sin asignar</option>
-              {methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          <Field
+            label="Cuenta para pagar"
+            hint={accountsForCurrency.length
+              ? 'Opcional: si la dejas vacía se usará tu cuenta predeterminada en esta moneda.'
+              : `Opcional: no tienes cuentas en ${form.currency}; puedes crearla luego en Cuentas.`}
+          >
+            <Select value={form.account} onChange={(e) => setForm({ ...form, account: e.target.value })}>
+              <option value="">Sin asignar (usar predeterminada)</option>
+              {accountsForCurrency.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name} ({a.currency}){a.is_default ? ' · predeterminada' : ''}
+                </option>
+              ))}
             </Select>
           </Field>
           {error && <p className="form-error" role="alert">{error}</p>}

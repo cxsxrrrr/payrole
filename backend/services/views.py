@@ -1,4 +1,4 @@
-from rest_framework import viewsets, status, serializers
+from rest_framework import viewsets, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.decorators import action
@@ -23,7 +23,7 @@ class ServiceViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return (
-            Service.objects.select_related('payment_method')
+            Service.objects.select_related('account')
             .filter(user=self.request.user)
             .order_by('next_payment_date', 'id')
         )
@@ -35,20 +35,24 @@ class ServiceViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def pay(self, request, pk=None):
         service = self.get_object()
-        method = service.payment_method
-        if method is None:
-            method = self.request.user.payment_methods.filter(is_active=True, is_default=True).first()
-        if method is None:
-            return Response(
-                {'error': 'No hay un método de pago configurado. Crea uno primero.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
         if service.status != 'active':
             return Response({'error': 'El servicio no está activo.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        account = service.account
+        if account is not None and (not account.is_active or account.currency != service.currency):
+            account = None
+        if account is None:
+            candidates = request.user.accounts.filter(is_active=True, currency=service.currency)
+            account = candidates.filter(is_default=True).first() or candidates.first()
+        if account is None:
+            return Response(
+                {'error': f'No hay una cuenta activa en {service.currency}. Crea una cuenta en esa moneda primero.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         payment = Payment.objects.create(
-            user=self.request.user,
-            payment_method=method,
+            user=request.user,
+            account=account,
             service=service,
             amount=service.amount,
             currency=service.currency,

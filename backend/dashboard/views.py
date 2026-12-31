@@ -19,6 +19,9 @@ from transactions.services import pending_totals_by_account
 
 
 MONTH_NAMES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+# Solo se muestran en «Próximos vencimientos» los que caen dentro de esta ventana
+# (los vencidos siempre entran). Lo que falta meses no debe alertar todavía.
+UPCOMING_HORIZON_DAYS = 15
 
 
 def _to_usd(amount, currency, rates):
@@ -97,14 +100,14 @@ class CalendarEventsView(APIView):
         payments = Payment.objects.filter(
             user=user, status__in=['pending', 'processing'],
             created_at__gte=start_dt, created_at__lt=end_dt,
-        ).select_related('payment_method')
+        ).select_related('account')
         for payment in payments:
             created = timezone.localtime(payment.created_at).date()
             events.append({
                 'date': created.isoformat(),
                 'kind': 'payment',
                 'id': payment.id,
-                'label': payment.description or f"Pago {payment.payment_method.name}",
+                'label': payment.description or (f"Pago {payment.account.name}" if payment.account else 'Pago'),
                 'amount': float(payment.amount),
                 'currency': payment.currency,
             })
@@ -188,7 +191,7 @@ class DashboardSummaryView(APIView):
         )
         pending_payments = list(
             Payment.objects.filter(user=user, status__in=['pending', 'processing'])
-            .select_related('payment_method')
+            .select_related('account')
             .order_by('created_at')[:30]
         )
         pending_reminders = list(
@@ -211,7 +214,7 @@ class DashboardSummaryView(APIView):
             upcoming.append({
                 'kind': 'payment',
                 'id': p.id,
-                'label': p.description or f"Pago {p.payment_method.name}",
+                'label': p.description or (f"Pago {p.account.name}" if p.account else 'Pago'),
                 'amount': float(p.amount),
                 'currency': p.currency,
                 'date': timezone.localtime(p.created_at).date().isoformat(),
@@ -227,6 +230,8 @@ class DashboardSummaryView(APIView):
                 'date': timezone.localtime(r.due_date).date().isoformat(),
                 'status': 'overdue' if r.due_date <= now else 'pending',
             })
+        horizon = (now.date() + timedelta(days=UPCOMING_HORIZON_DAYS)).isoformat()
+        upcoming = [item for item in upcoming if item['date'] <= horizon]
         upcoming.sort(key=lambda x: (x['date'], x['kind'], x['id']))
         upcoming = upcoming[:8]
 

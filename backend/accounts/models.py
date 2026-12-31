@@ -30,6 +30,12 @@ class Account(models.Model):
     currency = models.CharField(max_length=10, default='USD')
     balance = models.DecimalField(max_digits=18, decimal_places=8, default=0)
     is_active = models.BooleanField(default=True)
+    # Datos de método de pago (tarjetas, PayPal, transferencias…): una cuenta
+    # sirve tanto para llevar saldo como para pagar servicios y pagos manuales.
+    provider = models.CharField(max_length=100, blank=True)
+    last_four = models.CharField(max_length=4, blank=True)
+    expiry_date = models.CharField(max_length=7, blank=True)
+    is_default = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

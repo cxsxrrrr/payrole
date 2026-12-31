@@ -1,3 +1,5 @@
+import re
+
 from rest_framework import serializers
 from django.contrib.auth.password_validation import validate_password
 from .models import User, Account
@@ -60,6 +62,18 @@ class AccountSerializer(serializers.ModelSerializer):
         model = Account
         fields = '__all__'
         read_only_fields = ['user']
+
+    def validate_last_four(self, value):
+        value = (value or '').strip()
+        if value and not re.fullmatch(r'\d{4}', value):
+            raise serializers.ValidationError('Los últimos 4 dígitos deben ser exactamente 4 números.')
+        return value
+
+    def validate_expiry_date(self, value):
+        value = (value or '').strip()
+        if value and not re.fullmatch(r'\d{2}/\d{2}', value):
+            raise serializers.ValidationError('Usa el formato MM/AA para el vencimiento.')
+        return value
 
     def _pending(self, obj):
         # El ViewSet inyecta un mapa {account_id: totales} calculado en 1 consulta para toda la lista.

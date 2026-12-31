@@ -3,7 +3,7 @@ from django.utils import timezone
 from rest_framework.test import APITestCase
 from rest_framework import status
 from accounts.models import User
-from payments.models import PaymentMethod, Payment
+from payments.models import Payment
 from services.models import Service
 from exchanges.models import CurrencyPair
 from exchanges.services import build_board, resolve_rate
@@ -41,13 +41,12 @@ class PaymentFlowTests(APITestCase):
         self.user = User.objects.create_user(username='u1', email='u1@test.com', password='S3gura#123')
         self.client.force_authenticate(user=self.user)
         self.account = self.user.accounts.create(name='Banco', account_type='bank', currency='USD')
-        self.method = PaymentMethod.objects.create(user=self.user, method_type='card', name='Visa', is_default=True)
 
     def test_service_pay_creates_payment_and_advances(self):
         service = Service.objects.create(
             user=self.user, name='Netflix', amount=Decimal('16.99'), currency='USD',
             billing_cycle='monthly', next_payment_date=date.today() + timedelta(days=5),
-            payment_method=self.method,
+            account=self.account,
         )
         res = self.client.post(reverse('service-pay', args=[service.id]), format='json')
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
@@ -58,12 +57,134 @@ class PaymentFlowTests(APITestCase):
 
     def test_manual_payment_process_endpoint(self):
         payment = Payment.objects.create(
-            user=self.user, payment_method=self.method, amount=Decimal('10.00'),
+            user=self.user, account=self.account, amount=Decimal('10.00'),
             currency='USD', description='Manual', status='pending',
         )
         res = self.client.post(reverse('payment-process', args=[payment.id]), format='json')
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertIn(res.data['status'], ['completed', 'failed'])
+
+    def test_service_can_be_created_without_account_and_pay_uses_currency_account(self):
+        payload = {
+            'name': 'Luz', 'amount': '25.00', 'currency': 'USD', 'billing_cycle': 'monthly',
+            'next_payment_date': (date.today() + timedelta(days=5)).isoformat(),
+        }
+        created = self.client.post(reverse('service-list'), payload, format='json')
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED, created.data)
+        self.assertIsNone(created.data['account'])
+
+        from unittest import mock
+        with mock.patch('payments.services.simulate_outcome', return_value=True):
+            res = self.client.post(reverse('service-pay', args=[created.data['id']]), format='json')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
+        self.assertEqual(res.data['status'], 'completed')
+        self.assertEqual(res.data['account'], self.account.id)
+        from transactions.models import Transaction
+        self.assertEqual(Transaction.objects.filter(service_link_id=created.data['id']).count(), 1)
+
+    def test_service_pay_repeated_records_each_movement_and_advances_each_time(self):
+        service = Service.objects.create(
+            user=self.user, name='Internet', amount=Decimal('25.00'), currency='USD',
+            billing_cycle='monthly', next_payment_date=date(2026, 12, 31),
+        )
+        from unittest import mock
+        from transactions.models import Transaction
+        with mock.patch('payments.services.simulate_outcome', return_value=True):
+            first = self.client.post(reverse('service-pay', args=[service.id]), format='json')
+            second = self.client.post(reverse('service-pay', args=[service.id]), format='json')
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(second.status_code, 201, second.data)
+        service.refresh_from_db()
+        self.assertEqual(service.next_payment_date, date(2027, 3, 1))
+        self.assertEqual(Transaction.objects.filter(service_link=service, user=self.user).count(), 2)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, Decimal('-50.00'))
+
+    def test_service_pay_without_account_in_currency_returns_clear_error(self):
+        service = Service.objects.create(
+            user=self.user, name='Servicio VES', amount=Decimal('100.00'), currency='VES',
+            billing_cycle='monthly', next_payment_date=date.today() + timedelta(days=3),
+        )
+        res = self.client.post(reverse('service-pay', args=[service.id]), format='json')
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('cuenta', res.data['error'].lower())
+        self.assertIn('VES', res.data['error'])
+
+    def test_service_account_validation_currency_and_owner(self):
+        other = User.objects.create_user(username='u9', email='u9@test.com', password='S3gura#123')
+        foreign = other.accounts.create(name='Ajena', account_type='bank', currency='USD')
+        base = {
+            'name': 'Servicio', 'amount': '10.00', 'currency': 'VES', 'billing_cycle': 'monthly',
+            'next_payment_date': date.today().isoformat(),
+        }
+        wrong_currency = self.client.post(reverse('service-list'), {**base, 'account': self.account.id}, format='json')
+        self.assertEqual(wrong_currency.status_code, 400)
+        self.assertIn('account', wrong_currency.data)
+
+        foreign_account = self.client.post(
+            reverse('service-list'), {**base, 'currency': 'USD', 'account': foreign.id}, format='json'
+        )
+        self.assertEqual(foreign_account.status_code, 400)
+        self.assertIn('account', foreign_account.data)
+
+    def test_payment_requires_account_matching_currency_and_owner(self):
+        base = {'amount': '10.00', 'description': 'Manual'}
+        no_account = self.client.post(reverse('payment-list'), base, format='json')
+        self.assertEqual(no_account.status_code, 400)
+        self.assertIn('account', no_account.data)
+
+        mismatch = self.client.post(
+            reverse('payment-list'),
+            {**base, 'account': self.account.id, 'currency': 'VES'},
+            format='json',
+        )
+        self.assertEqual(mismatch.status_code, 400)
+        self.assertIn('currency', mismatch.data)
+
+        ok = self.client.post(
+            reverse('payment-list'),
+            {**base, 'account': self.account.id},
+            format='json',
+        )
+        self.assertEqual(ok.status_code, 201, ok.data)
+        self.assertEqual(ok.data['currency'], 'USD')
+        self.assertEqual(ok.data['account_name'], 'Banco')
+
+        other = User.objects.create_user(username='u10', email='u10@test.com', password='S3gura#123')
+        foreign = other.accounts.create(name='Ajena', account_type='bank', currency='USD')
+        foreign_res = self.client.post(
+            reverse('payment-list'),
+            {**base, 'account': foreign.id, 'currency': 'USD'},
+            format='json',
+        )
+        self.assertEqual(foreign_res.status_code, 400)
+        self.assertIn('account', foreign_res.data)
+
+    def test_account_payment_fields_validation_and_unique_default(self):
+        second = self.client.post(reverse('account-list'), {
+            'name': 'Visa', 'account_type': 'card', 'currency': 'USD', 'balance': '0',
+            'provider': 'Visa', 'last_four': '4242', 'expiry_date': '11/27', 'is_default': True,
+        }, format='json')
+        self.assertEqual(second.status_code, 201, second.data)
+        self.assertTrue(second.data['is_default'])
+
+        first = self.client.post(reverse('account-list'), {
+            'name': 'Banco', 'account_type': 'bank', 'currency': 'USD', 'balance': '100',
+            'is_default': True,
+        }, format='json')
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertFalse(self.client.get(
+            reverse('account-detail', args=[second.data['id']]), format='json'
+        ).data['is_default'])
+
+        bad_last = self.client.post(reverse('account-list'), {
+            'name': 'Otra', 'account_type': 'card', 'currency': 'USD', 'balance': '0', 'last_four': '12',
+        }, format='json')
+        self.assertEqual(bad_last.status_code, 400)
+        bad_expiry = self.client.post(reverse('account-list'), {
+            'name': 'Otra', 'account_type': 'card', 'currency': 'USD', 'balance': '0', 'expiry_date': '2027-11',
+        }, format='json')
+        self.assertEqual(bad_expiry.status_code, 400)
 
 
 class DailyRateTests(APITestCase):
@@ -164,14 +285,12 @@ class CalendarAndEmailTests(APITestCase):
     def setUp(self):
         self.user = User.objects.create_user(username='u5', email='u5@test.com', password='S3gura#123')
         self.client.force_authenticate(user=self.user)
-        self.method = PaymentMethod.objects.create(user=self.user, method_type='card', name='Visa', is_default=True)
 
     def test_calendar_returns_month_events(self):
         # Fechas dentro del mes local actual para que el test no dependa del día del año
         Service.objects.create(
             user=self.user, name='Netflix', amount=Decimal('16.99'), currency='USD',
             billing_cycle='monthly', next_payment_date=timezone.localdate(),
-            payment_method=self.method,
         )
         from reminders.models import Reminder
         Reminder.objects.create(
@@ -225,7 +344,6 @@ class LedgerBalanceTests(APITestCase):
         self.user = User.objects.create_user(username='u6', email='u6@test.com', password='S3gura#123')
         self.client.force_authenticate(user=self.user)
         self.account = self.user.accounts.create(name='Banco', account_type='bank', currency='USD', balance=Decimal('1000'))
-        self.method = PaymentMethod.objects.create(user=self.user, method_type='card', name='Visa', is_default=True)
 
     def tx(self, ttype, amount, state='completed'):
         res = self.client.post(reverse('transaction-list'), {
@@ -286,7 +404,7 @@ class LedgerBalanceTests(APITestCase):
         service = Service.objects.create(
             user=self.user, name='Netflix', amount=Decimal('16.99'), currency='USD',
             billing_cycle='monthly', next_payment_date=date.today() + timedelta(days=5),
-            payment_method=self.method,
+            account=self.account,
         )
         from transactions.models import Transaction
         res = self.client.post(reverse('service-pay', args=[service.id]), format='json')

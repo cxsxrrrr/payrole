@@ -24,7 +24,11 @@ class Service(models.Model):
     billing_cycle = models.CharField(max_length=20, choices=BILLING_CYCLES, default='monthly')
     next_payment_date = models.DateField()
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='active')
-    payment_method = models.ForeignKey('payments.PaymentMethod', on_delete=models.SET_NULL, null=True, blank=True, related_name='services')
+    account = models.ForeignKey(
+        'accounts.Account', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='services',
+        help_text='Cuenta con la que se paga el servicio (opcional; si falta se usa la predeterminada)',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

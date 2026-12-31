@@ -88,4 +88,16 @@ class AccountViewSet(viewsets.ModelViewSet):
         return ctx
 
     def perform_create(self, serializer):
-        serializer.save(user=self.request.user)
+        account = serializer.save(user=self.request.user)
+        if account.is_default:
+            self._unset_other_defaults(account)
+
+    def perform_update(self, serializer):
+        account = serializer.save()
+        if account.is_default:
+            self._unset_other_defaults(account)
+
+    def _unset_other_defaults(self, account):
+        Account.objects.filter(user=self.request.user, is_default=True).exclude(
+            pk=account.pk,
+        ).update(is_default=False)

@@ -5,7 +5,16 @@ import { useToast } from '../components/toast-context';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import { Landmark, Plus, Pencil, Trash2 } from 'lucide-react';
 
-const emptyForm = { name: '', account_type: 'bank', currency: 'USD', balance: '' };
+const emptyForm = {
+  name: '',
+  account_type: 'bank',
+  currency: 'USD',
+  balance: '',
+  provider: '',
+  last_four: '',
+  expiry_date: '',
+  is_default: false,
+};
 const PAGE_SIZE = 10;
 const typeLabel = {
   cash: 'Efectivo', bank: 'Banco', crypto: 'Crypto', paypal: 'PayPal', card: 'Tarjeta', other: 'Otro',
@@ -60,18 +69,46 @@ export default function Accounts() {
 
   const openForm = (a) => {
     setForm(a ? {
-      id: a.id, name: a.name, account_type: a.account_type, currency: a.currency, balance: Number(a.balance),
+      id: a.id,
+      name: a.name,
+      account_type: a.account_type,
+      currency: a.currency,
+      balance: Number(a.balance),
+      provider: a.provider || '',
+      last_four: a.last_four || '',
+      expiry_date: a.expiry_date || '',
+      is_default: Boolean(a.is_default),
     } : emptyForm);
     setError('');
     setModal(true);
   };
 
   const save = async () => {
-    setSaving(true);
     setError('');
+    const lastFour = (form.last_four || '').trim();
+    const expiry = (form.expiry_date || '').trim();
+    if (lastFour && !/^\d{4}$/.test(lastFour)) {
+      setError('Los últimos 4 dígitos deben ser exactamente 4 números.');
+      return;
+    }
+    if (expiry && !/^\d{2}\/\d{2}$/.test(expiry)) {
+      setError('Usa el formato MM/AA para el vencimiento.');
+      return;
+    }
+    setSaving(true);
     try {
-      if (form.id) await api.patch(`/accounts/accounts/${form.id}/`, form);
-      else await api.post('/accounts/accounts/', form);
+      const payload = {
+        name: form.name,
+        account_type: form.account_type,
+        currency: form.currency,
+        balance: form.balance,
+        provider: (form.provider || '').trim(),
+        last_four: lastFour,
+        expiry_date: expiry,
+        is_default: Boolean(form.is_default),
+      };
+      if (form.id) await api.patch(`/accounts/accounts/${form.id}/`, payload);
+      else await api.post('/accounts/accounts/', payload);
       setModal(false);
       notify(form.id ? 'Cuenta actualizada' : 'Cuenta creada', 'success');
       load();
@@ -98,7 +135,7 @@ export default function Accounts() {
       <header className="app-page-head">
         <div>
           <h1>Cuentas</h1>
-          <p className="app-sub">Bolsillos, bancos y cripto — cada uno en su moneda</p>
+          <p className="app-sub">Bolsillos, bancos, tarjetas y cripto — cada uno en su moneda y listos para pagar</p>
         </div>
         <div className="app-actions">
           <Button variant="primary" onClick={() => openForm()}>
@@ -118,9 +155,12 @@ export default function Accounts() {
                   <span className="tile tile--violet" aria-hidden="true">
                     <Landmark size={18} />
                   </span>
-                  <Badge tone={typeTone[a.account_type] || 'neutral'}>
-                    {typeLabel[a.account_type] || a.account_type}
-                  </Badge>
+                  <span className="row-actions">
+                    {a.is_default && <Badge tone="amber">Predeterminada</Badge>}
+                    <Badge tone={typeTone[a.account_type] || 'neutral'}>
+                      {typeLabel[a.account_type] || a.account_type}
+                    </Badge>
+                  </span>
                 </div>
                 <div>
                   <h2 className="entity-card__title" title={a.name}>{a.name}</h2>
@@ -129,6 +169,14 @@ export default function Accounts() {
                     <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--lb-muted)' }}>{a.currency}</span>
                   </p>
                 </div>
+                {(a.provider || a.last_four || a.expiry_date) && (
+                  <p className="entity-card__meta">
+                    <span>
+                      {[a.provider, a.last_four ? `•••• ${a.last_four}` : null].filter(Boolean).join(' · ')}
+                      {a.expiry_date ? `${a.provider || a.last_four ? ' · ' : ''}Vence ${a.expiry_date}` : ''}
+                    </span>
+                  </p>
+                )}
                 {(a.pending_in > 0 || a.pending_out > 0) && (
                   <div className="pending-row">
                     {a.pending_in > 0 && <Badge tone="amber">+{fmt(a.pending_in)} pendiente</Badge>}
@@ -163,7 +211,7 @@ export default function Accounts() {
                 <EmptyState
                   icon={Landmark}
                   title="Sin cuentas"
-                  text="Crea tu primera cuenta: banco, efectivo, cripto o PayPal."
+                  text="Crea tu primera cuenta: banco, efectivo, tarjeta, cripto o PayPal. También sirve para pagar servicios y pagos manuales."
                   action={
                     <Button variant="primary" onClick={() => openForm()}>
                       <Plus size={16} aria-hidden="true" /> Nueva cuenta
@@ -180,7 +228,7 @@ export default function Accounts() {
       <Modal open={modal} onClose={() => setModal(false)} title={form.id ? 'Editar cuenta' : 'Nueva cuenta'}>
         <form onSubmit={(e) => { e.preventDefault(); save(); }} className="form-grid">
           <Field label="Nombre">
-            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="ej. Banco principal" required />
+            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="ej. Banco principal, Visa 4242…" required maxLength={100} />
           </Field>
           <div className="form-grid form-grid--2">
             <Field label="Tipo">
@@ -194,9 +242,31 @@ export default function Accounts() {
               </Select>
             </Field>
           </div>
-          <Field label="Balance">
-            <Input type="number" step="any" value={form.balance} onChange={(e) => setForm({ ...form, balance: e.target.value })} required />
-          </Field>
+          <div className="form-grid form-grid--2">
+            <Field label="Balance">
+              <Input type="number" step="any" value={form.balance} onChange={(e) => setForm({ ...form, balance: e.target.value })} required />
+            </Field>
+            <Field label="Proveedor" hint="Opcional (Visa, PayPal, Binance…)">
+              <Input value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })} placeholder="ej. Visa" maxLength={100} />
+            </Field>
+          </div>
+          <div className="form-grid form-grid--2">
+            <Field label="Últimos 4" hint="Opcional (tarjetas)">
+              <Input
+                value={form.last_four}
+                onChange={(e) => setForm({ ...form, last_four: e.target.value.replace(/\D/g, '').slice(0, 4) })}
+                placeholder="4242"
+                inputMode="numeric"
+              />
+            </Field>
+            <Field label="Vencimiento" hint="Opcional (MM/AA)">
+              <Input value={form.expiry_date} onChange={(e) => setForm({ ...form, expiry_date: e.target.value })} placeholder="11/27" maxLength={5} />
+            </Field>
+          </div>
+          <label className="checkbox-row">
+            <input type="checkbox" checked={Boolean(form.is_default)} onChange={(e) => setForm({ ...form, is_default: e.target.checked })} />
+            Usar como cuenta predeterminada para pagos
+          </label>
           {error && <p className="form-error" role="alert">{error}</p>}
           <div className="app-modal__actions">
             <Button variant="ghost" onClick={() => setModal(false)}>Cancelar</Button>

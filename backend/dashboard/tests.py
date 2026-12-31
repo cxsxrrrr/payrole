@@ -9,7 +9,7 @@ from rest_framework.test import APITestCase
 
 from accounts.models import User
 from exchanges.models import DailyRate
-from payments.models import Payment, PaymentMethod
+from payments.models import Payment
 from reminders.models import Reminder
 from services.models import Service
 from transactions.models import PartialPayment, Transaction
@@ -32,7 +32,7 @@ class QueryEfficiencyTests(APITestCase):
             self.user.accounts.create(name=f'Cuenta {i}', account_type='bank', currency=currency, balance=Decimal('1000'))
             for i, currency in enumerate(['USD', 'USD', 'VES', 'USDT', 'EUR'])
         ]
-        method = PaymentMethod.objects.create(user=self.user, method_type='card', name='Visa', is_default=True)
+        payment_account = self.accounts[0]
 
         # Fechas relativas al inicio del mes local actual y del anterior
         current = timezone.localtime(timezone.now()).replace(day=1, hour=12, minute=0, second=0, microsecond=0)
@@ -65,14 +65,14 @@ class QueryEfficiencyTests(APITestCase):
 
         Service.objects.create(
             user=self.user, name='Netflix', amount=Decimal('10'), currency='USD',
-            billing_cycle='monthly', next_payment_date=today, payment_method=method,
+            billing_cycle='monthly', next_payment_date=today, account=payment_account,
         )
         Service.objects.create(
             user=self.user, name='Spotify', amount=Decimal('12'), currency='USD',
-            billing_cycle='monthly', next_payment_date=today, payment_method=method,
+            billing_cycle='monthly', next_payment_date=today, account=payment_account,
         )
         Payment.objects.create(
-            user=self.user, payment_method=method, amount=Decimal('20'),
+            user=self.user, account=payment_account, amount=Decimal('20'),
             currency='USD', description='Pago pendiente', status='pending',
         )
         Reminder.objects.create(
@@ -156,6 +156,26 @@ class QueryEfficiencyTests(APITestCase):
         self.assertEqual(res.status_code, 200)
         self.assertLessEqual(len(queries), 5, [q['sql'] for q in queries])
         self.assertGreaterEqual(len(res.data['events']), 42)
+
+    def test_upcoming_only_includes_near_due_items(self):
+        today = timezone.localdate()
+        Service.objects.create(
+            user=self.user, name='Servicio cercano', amount=Decimal('5'), currency='USD',
+            billing_cycle='monthly', next_payment_date=today + timedelta(days=5),
+        )
+        Service.objects.create(
+            user=self.user, name='Servicio lejano', amount=Decimal('25'), currency='USD',
+            billing_cycle='monthly', next_payment_date=today + timedelta(days=61),
+        )
+        res = self.client.get(reverse('dashboard-summary'), format='json')
+        self.assertEqual(res.status_code, 200)
+        labels = [item['label'] for item in res.data['upcoming']]
+        self.assertIn('Servicio cercano', labels)
+        self.assertNotIn('Servicio lejano', labels)
+        self.assertTrue(all(item['date'] <= (today + timedelta(days=15)).isoformat() for item in res.data['upcoming']))
+        # El calendario mensual sigue mostrando los eventos lejanos de su mes
+        cal = self.client.get(reverse('calendar-events'), format='json')
+        self.assertEqual(cal.status_code, 200)
 
     def test_process_due_reminders_is_bulk_and_idempotent(self):
         from reminders.services import process_due_reminders

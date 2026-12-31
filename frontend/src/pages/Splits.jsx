@@ -149,6 +149,9 @@ function GroupForm({ group, onSaved, onClose }) {
           <legend className="app-field__label">
             <span>Personas del grupo</span>
           </legend>
+          <p className="app-field__hint">
+            Si escribes el correo de alguien que ya usa Payrole, le llegará una invitación al crear el grupo.
+          </p>
           <div className="form-grid">
             {members.map((m, index) => (
               <div key={index} className="split-member-input-row">

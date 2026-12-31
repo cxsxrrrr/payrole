@@ -66,10 +66,12 @@ class QueryEfficiencyTests(APITestCase):
         Service.objects.create(
             user=self.user, name='Netflix', amount=Decimal('10'), currency='USD',
             billing_cycle='monthly', next_payment_date=today, account=payment_account,
+            auto_pay=False,
         )
         Service.objects.create(
             user=self.user, name='Spotify', amount=Decimal('12'), currency='USD',
             billing_cycle='monthly', next_payment_date=today, account=payment_account,
+            auto_pay=False,
         )
         Payment.objects.create(
             user=self.user, account=payment_account, amount=Decimal('20'),
@@ -83,8 +85,8 @@ class QueryEfficiencyTests(APITestCase):
         with CaptureQueriesContext(connection) as queries:
             res = self.client.get(reverse('dashboard-summary'), format='json')
         self.assertEqual(res.status_code, 200)
-        # 13 = consultas constantes del resumen + 1 de ingresos recurrentes
-        self.assertLessEqual(len(queries), 13, [q['sql'] for q in queries])
+        # 14 = consultas constantes del resumen + recurrentes + servicios automáticos
+        self.assertLessEqual(len(queries), 14, [q['sql'] for q in queries])
 
         flow = res.data['monthly_flow']
         self.assertEqual(len(flow), 6)
@@ -128,7 +130,7 @@ class QueryEfficiencyTests(APITestCase):
         with CaptureQueriesContext(connection) as queries:
             res = self.client.get(reverse('dashboard-summary'), format='json')
         self.assertEqual(res.status_code, 200)
-        self.assertLessEqual(len(queries), 13, [q['sql'] for q in queries])
+        self.assertLessEqual(len(queries), 14, [q['sql'] for q in queries])
 
     def test_accounts_list_query_count_and_pending_totals(self):
         with CaptureQueriesContext(connection) as queries:

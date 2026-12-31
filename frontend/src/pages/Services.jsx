@@ -18,7 +18,13 @@ const emptyForm = {
   next_payment_date: new Date().toISOString().slice(0, 10),
   account: '',
   status: 'active',
+  rate_source: 'bcv_usd',
+  auto_pay: true,
 };
+
+const VES_PAYABLE = ['USD', 'USDT', 'EUR'];
+const CYCLE_FACTOR = { daily: 30, weekly: 52 / 12, monthly: 1, yearly: 1 / 12, one_time: 0 };
+const RATE_LABEL = { bcv_usd: 'BCV Dólar', bcv_eur: 'BCV Euro', binance: 'Binance' };
 const PAGE_SIZE = 10;
 
 const cycleLabel = {
@@ -75,8 +81,25 @@ export default function Services() {
     load(page, true);
   }, 45000);
 
+  const compatibleAccounts = (currency) => accounts.filter((a) => (
+    a.is_active !== false && (
+      a.currency === currency
+      || (a.currency === 'VES' && VES_PAYABLE.includes(currency))
+    )
+  ));
+
+  const preferredCompatibleAccount = (currency) => {
+    const candidates = compatibleAccounts(currency);
+    return candidates.find((a) => a.is_default) || candidates[0] || null;
+  };
+
   const openCreate = () => {
-    setForm({ ...emptyForm, next_payment_date: new Date().toISOString().slice(0, 10) });
+    const account = preferredCompatibleAccount(emptyForm.currency);
+    setForm({
+      ...emptyForm,
+      account: account ? String(account.id) : '',
+      next_payment_date: new Date().toISOString().slice(0, 10),
+    });
     setError('');
     setModal(true);
   };
@@ -87,6 +110,8 @@ export default function Services() {
       currency: s.currency, billing_cycle: s.billing_cycle,
       next_payment_date: s.next_payment_date, account: s.account || '',
       status: s.status,
+      rate_source: s.rate_source || 'bcv_usd',
+      auto_pay: s.auto_pay !== false,
     });
     setError('');
     setModal(true);
@@ -96,7 +121,11 @@ export default function Services() {
     setSaving(true);
     setError('');
     try {
-      const payload = { ...form, account: form.account || null };
+      const payload = {
+        ...form,
+        account: form.account || null,
+        auto_pay: Boolean(form.auto_pay),
+      };
       if (form.id) await api.patch(`/services/services/${form.id}/`, payload);
       else await api.post('/services/services/', payload);
       setModal(false);
@@ -147,16 +176,28 @@ export default function Services() {
     }
   };
 
-  const activeCount = list.filter((s) => s.status === 'active').length;
-  const total = list.filter((s) => s.status === 'active').reduce((a, s) => a + Number(s.amount), 0);
+  const activeServices = list.filter((s) => s.status === 'active');
+  const activeCount = activeServices.length;
+  const monthlyByCurrency = activeServices.reduce((map, s) => {
+    const value = Number(s.amount) * (CYCLE_FACTOR[s.billing_cycle] || 0);
+    map[s.currency] = (map[s.currency] || 0) + value;
+    return map;
+  }, {});
+  const monthlyLabel = Object.entries(monthlyByCurrency)
+    .filter(([, value]) => value > 0)
+    .map(([currency, value]) => `${currency} ${fmt(value)}`)
+    .join(' · ');
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
-  const accountsForCurrency = accounts.filter((a) => a.currency === form.currency);
+  const accountsForCurrency = compatibleAccounts(form.currency);
+  const selectedAccount = accounts.find((a) => String(a.id) === String(form.account));
   const changeCurrency = (currency) => {
     setForm((prev) => {
-      const stillValid = accounts.some(
-        (a) => String(a.id) === String(prev.account) && a.currency === currency
+      const stillValid = compatibleAccounts(currency).some(
+        (a) => String(a.id) === String(prev.account)
       );
-      return { ...prev, currency, account: stillValid ? prev.account : '' };
+      if (stillValid) return { ...prev, currency };
+      const fallback = preferredCompatibleAccount(currency);
+      return { ...prev, currency, account: fallback ? String(fallback.id) : '' };
     });
   };
 
@@ -166,8 +207,7 @@ export default function Services() {
         <div>
           <h1>Servicios</h1>
           <p className="app-sub">
-            {activeCount} activos · egreso mensual aprox.{' '}
-            <span className="highlight">${fmt(total)}</span>
+            {activeCount} activos{monthlyLabel ? ` · egreso mensual aprox. ${monthlyLabel}` : ' · sin servicios activos'}
           </p>
         </div>
         <div className="app-actions">
@@ -207,7 +247,10 @@ export default function Services() {
                     <span className="tile tile--violet" aria-hidden="true">
                       <Wallet size={18} />
                     </span>
-                    <Badge tone={STATUS_TONE[s.status] || 'neutral'}>{STATUS_LABEL[s.status] || s.status}</Badge>
+                    <span className="row-actions">
+                      {s.status === 'active' && s.auto_pay && <Badge tone="emerald">Auto</Badge>}
+                      <Badge tone={STATUS_TONE[s.status] || 'neutral'}>{STATUS_LABEL[s.status] || s.status}</Badge>
+                    </span>
                   </div>
                   <div>
                     <h2 className="entity-card__title">{s.name}</h2>
@@ -217,11 +260,21 @@ export default function Services() {
                   </div>
                   <div>
                     <p className="numeric entity-card__price">
-                      ${fmt(s.amount)} <span>{s.currency}</span>
+                      {fmt(s.amount)} <span>{s.currency}</span>
                     </p>
                     <p className="entity-card__meta" style={{ marginTop: '0.35rem' }}>
                       <span>
                         <strong>{cycleLabel[s.billing_cycle]}</strong> · {s.account_name || 'sin cuenta asignada'}
+                      </span>
+                      {s.account_currency === 'VES' && s.currency !== 'VES' && (
+                        <span>
+                          Pago en Bs · tasa {s.rate_source_display || RATE_LABEL[s.rate_source] || 'BCV Dólar'}
+                        </span>
+                      )}
+                      <span>
+                        {s.auto_pay
+                          ? 'Se cobra automáticamente el día de pago'
+                          : 'Cobro manual (auto desactivado)'}
                       </span>
                       <span>
                         Próximo pago:{' '}
@@ -326,18 +379,44 @@ export default function Services() {
           <Field
             label="Cuenta para pagar"
             hint={accountsForCurrency.length
-              ? 'Opcional: si la dejas vacía se usará tu cuenta predeterminada en esta moneda.'
-              : `Opcional: no tienes cuentas en ${form.currency}; puedes crearla luego en Cuentas.`}
+              ? 'Puedes usar una cuenta en la moneda del servicio o en VES para pagar en bolívares.'
+              : `No tienes cuentas compatibles en ${form.currency}${VES_PAYABLE.includes(form.currency) ? ' ni en VES' : ''}; créala en Cuentas.`}
           >
             <Select value={form.account} onChange={(e) => setForm({ ...form, account: e.target.value })}>
               <option value="">Sin asignar (usar predeterminada)</option>
               {accountsForCurrency.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name} ({a.currency}){a.is_default ? ' · predeterminada' : ''}
+                  {a.name} ({a.currency} {fmt(a.balance)}){a.is_default ? ' · predeterminada' : ''}
                 </option>
               ))}
             </Select>
           </Field>
+          {form.currency !== 'VES' && (
+            <Field
+              label="Tasa para pagar en bolívares"
+              hint={selectedAccount?.currency === 'VES'
+                ? `Se usará la tasa ${RATE_LABEL[form.rate_source]} al cobrar.`
+                : 'Se usa cuando la cuenta de pago está en VES (bolívares).'}
+              className="app-field--full"
+            >
+              <Select
+                value={form.rate_source}
+                onChange={(e) => setForm({ ...form, rate_source: e.target.value })}
+              >
+                <option value="bcv_usd">BCV Dólar (Bs/USD)</option>
+                <option value="bcv_eur">BCV Euro (Bs/EUR)</option>
+                <option value="binance">Binance P2P (Bs/USDT)</option>
+              </Select>
+            </Field>
+          )}
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={Boolean(form.auto_pay)}
+              onChange={(e) => setForm({ ...form, auto_pay: e.target.checked })}
+            />
+            Cobrar automáticamente el día de pago (resta del saldo)
+          </label>
           {error && <p className="form-error" role="alert">{error}</p>}
           <div className="app-modal__actions">
             <Button variant="ghost" onClick={() => setModal(false)}>Cancelar</Button>

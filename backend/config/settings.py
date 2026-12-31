@@ -240,6 +240,10 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'transactions.tasks.run_recurring_incomes',
         'schedule': 3600.0,
     },
+    'run-due-services': {
+        'task': 'services.tasks.run_due_services',
+        'schedule': 3600.0,
+    },
     'process-pending-payments': {
         'task': 'payments.tasks.retry_pending_payments',
         'schedule': 3600.0,

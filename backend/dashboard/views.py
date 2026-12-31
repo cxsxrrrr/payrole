@@ -144,10 +144,12 @@ class DashboardSummaryView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        from services.billing import process_due_services
         from transactions.recurring import process_due_recurring_incomes
 
         user = request.user
         process_due_recurring_incomes(user=user)
+        process_due_services(user=user)
         now = timezone.now()
         capture_today_if_missing(user)
         rates = reference_rates(user)

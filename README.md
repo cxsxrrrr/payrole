@@ -175,6 +175,22 @@ Módulo **Recurrentes** (`/recurring`, API `/api/transactions/recurring/`):
 - Acciones: **Registrar ahora** (adelanta la próxima ocurrencia), pausar/activar,
   editar y eliminar (los ingresos ya generados se conservan).
 
+## Servicios: cobro automático y pago en bolívares
+
+- Los servicios activos con **cobro automático** (`auto_pay`, activado por
+  defecto) se cobran solos al llegar `next_payment_date`: se crea un pago
+  completado, un egreso con categoría «Servicios», se **resta del saldo** de la
+  cuenta y se avanza la fecha al siguiente ciclo conservando el día del mes
+  (mensual/anual ajustado al fin de mes). Se procesan al abrir Dashboard o
+  Servicios, por Celery (`run-due-services` cada hora) o con
+  `python manage.py charge_services`.
+- Si el servicio es en USD/USDT/EUR y la cuenta de pago es **VES**, se elige la
+  tasa (`rate_source`): **BCV Dólar** (`usd_bs`), **BCV Euro** (`eur_bs`) o
+  **Binance** (`usdt_bs`). El monto del servicio se multiplica por esa tasa y se
+  resta en bolívares de la cuenta, registrando el pago y el egreso en VES.
+- Cada servicio se puede pausar o desactivar el cobro automático para pagarlo
+  manualmente con «Pagar ahora» (que también aplica la tasa seleccionada).
+
 ## Calendario de pagos
 
 Pestaña **Calendario**: vista mensual con servicios, pagos pendientes y

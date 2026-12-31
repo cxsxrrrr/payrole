@@ -4,6 +4,8 @@ from .models import Service
 
 class ServiceSerializer(serializers.ModelSerializer):
     account_name = serializers.CharField(source='account.name', read_only=True)
+    account_currency = serializers.CharField(source='account.currency', read_only=True)
+    rate_source_display = serializers.CharField(source='get_rate_source_display', read_only=True)
 
     class Meta:
         model = Service
@@ -21,7 +23,12 @@ class ServiceSerializer(serializers.ModelSerializer):
         if account is not None and user is not None and account.user_id != user.id:
             raise serializers.ValidationError({'account': 'Esta cuenta no te pertenece.'})
         if account is not None and currency and account.currency != currency:
-            raise serializers.ValidationError({
-                'account': f'La cuenta debe estar en {currency} para este servicio.',
-            })
+            allowed = account.currency == 'VES' and currency in ('USD', 'USDT', 'EUR')
+            if not allowed:
+                raise serializers.ValidationError({
+                    'account': (
+                        f'La cuenta debe estar en {currency} o en VES (bolívares) '
+                        'para pagar este servicio.'
+                    ),
+                })
         return attrs

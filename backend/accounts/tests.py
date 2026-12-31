@@ -95,7 +95,7 @@ class PaymentFlowTests(APITestCase):
         self.assertEqual(first.status_code, 201, first.data)
         self.assertEqual(second.status_code, 201, second.data)
         service.refresh_from_db()
-        self.assertEqual(service.next_payment_date, date(2027, 3, 1))
+        self.assertEqual(service.next_payment_date, date(2027, 2, 28))
         self.assertEqual(Transaction.objects.filter(service_link=service, user=self.user).count(), 2)
         self.account.refresh_from_db()
         self.assertEqual(self.account.balance, Decimal('-50.00'))

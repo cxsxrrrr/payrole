@@ -1,5 +1,6 @@
+import calendar
 import random
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.db import transaction as db_transaction
 from django.db.models import Case, IntegerField, Value, When
@@ -29,18 +30,26 @@ def account_for_payment(user, currency):
 
 
 def advance_cycle_date(service):
-    days = {
-        'daily': 1,
-        'weekly': 7,
-        'monthly': 30,
-        'yearly': 365,
-        'one_time': None,
-    }[service.billing_cycle]
-    if days is None:
+    """Avanza la fecha de pago conservando el día del mes cuando aplica."""
+    cycle = service.billing_cycle
+    if cycle == 'one_time':
         service.status = 'cancelled'
         service.save(update_fields=['status'])
         return
-    service.next_payment_date = service.next_payment_date + timedelta(days=days)
+    current = service.next_payment_date
+    if cycle == 'daily':
+        service.next_payment_date = current + timedelta(days=1)
+    elif cycle == 'weekly':
+        service.next_payment_date = current + timedelta(days=7)
+    elif cycle == 'yearly':
+        year = current.year + 1
+        day = min(current.day, calendar.monthrange(year, current.month)[1])
+        service.next_payment_date = date(year, current.month, day)
+    else:  # monthly
+        year = current.year + (current.month // 12)
+        month = current.month % 12 + 1
+        day = min(current.day, calendar.monthrange(year, month)[1])
+        service.next_payment_date = date(year, month, day)
     service.save(update_fields=['next_payment_date'])
 
 
@@ -107,7 +116,7 @@ def mark_service_reminders_sent(service):
 
 
 @db_transaction.atomic
-def process_payment(payment):
+def process_payment(payment, force_success=False):
     """Pending -> processing -> completed|failed (simulated provider)."""
     if payment.status != 'pending':
         return payment
@@ -115,7 +124,7 @@ def process_payment(payment):
     payment.paid_at = timezone.now()
     payment.save(update_fields=['status', 'paid_at'])
 
-    if not simulate_outcome():
+    if not force_success and not simulate_outcome():
         payment.status = 'failed'
         payment.save(update_fields=['status'])
         return payment
@@ -127,6 +136,9 @@ def process_payment(payment):
         record_service_expense(payment)
         mark_service_reminders_sent(payment.service)
         advance_cycle_date(payment.service)
+        # Deja listo el recordatorio del próximo ciclo sin esperar al proceso periódico.
+        from reminders.services import ensure_auto_reminder
+        ensure_auto_reminder(payment.service)
     else:
         record_manual_payment_expense(payment)
     return payment

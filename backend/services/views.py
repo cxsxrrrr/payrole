@@ -5,11 +5,10 @@ from rest_framework.decorators import action
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
 
+from .billing import charge_service, process_due_services
 from .models import Service
 from .serializers import ServiceSerializer
-from payments.models import Payment
 from payments.serializers import PaymentSerializer
-from payments.services import process_payment
 from reminders.services import ensure_auto_reminder
 
 
@@ -28,6 +27,10 @@ class ServiceViewSet(viewsets.ModelViewSet):
             .order_by('next_payment_date', 'id')
         )
 
+    def list(self, request, *args, **kwargs):
+        process_due_services(user=request.user)
+        return super().list(request, *args, **kwargs)
+
     def perform_create(self, serializer):
         service = serializer.save(user=self.request.user)
         ensure_auto_reminder(service)
@@ -37,27 +40,8 @@ class ServiceViewSet(viewsets.ModelViewSet):
         service = self.get_object()
         if service.status != 'active':
             return Response({'error': 'El servicio no está activo.'}, status=status.HTTP_400_BAD_REQUEST)
-
-        account = service.account
-        if account is not None and (not account.is_active or account.currency != service.currency):
-            account = None
-        if account is None:
-            candidates = request.user.accounts.filter(is_active=True, currency=service.currency)
-            account = candidates.filter(is_default=True).first() or candidates.first()
-        if account is None:
-            return Response(
-                {'error': f'No hay una cuenta activa en {service.currency}. Crea una cuenta en esa moneda primero.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        payment = Payment.objects.create(
-            user=request.user,
-            account=account,
-            service=service,
-            amount=service.amount,
-            currency=service.currency,
-            description=f"Pago del servicio: {service.name}",
-            status='pending',
-        )
-        process_payment(payment)
+        try:
+            payment = charge_service(service, force_success=False, automatic=False)
+        except ValueError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(PaymentSerializer(payment).data, status=status.HTTP_201_CREATED)

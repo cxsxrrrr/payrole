@@ -39,9 +39,14 @@ const FREQ_LABEL = {
 
 function nextRecurringPreview(dateStr, frequency) {
   const now = new Date();
-  const chosen = dateStr ? new Date(dateStr) : now;
-  const base = chosen > now ? chosen : now;
-  const result = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+  let chosen;
+  if (dateStr) {
+    const [year, month, day] = String(dateStr).slice(0, 10).split('-').map(Number);
+    chosen = new Date(year, month - 1, day);
+  } else {
+    chosen = now;
+  }
+  const result = new Date(chosen.getFullYear(), chosen.getMonth(), chosen.getDate());
   if (frequency === 'weekly') {
     result.setDate(result.getDate() + 7);
   } else if (frequency === 'biweekly') {

@@ -25,8 +25,8 @@ from .serializers import (
     SplitSettlementSerializer,
 )
 from .services import (
-    global_summary, group_summary, invite_member_account, member_is_self,
-    member_name_for_user, self_balances_by_group, user_display_name,
+    delete_split_settlement, global_summary, group_summary, invite_member_account,
+    member_is_self, member_name_for_user, self_balances_by_group, user_display_name,
     user_in_group, visible_groups,
 )
 
@@ -211,7 +211,7 @@ class SplitSettlementViewSet(viewsets.ModelViewSet):
         qs = (
             SplitSettlement.objects.filter(Q(group__user=user) | Q(group__members__user=user))
             .distinct()
-            .select_related('group', 'from_member', 'to_member')
+            .select_related('group', 'from_member', 'to_member', 'account')
             .order_by('-date', '-id')
         )
         group_id = self.request.query_params.get('group')
@@ -221,6 +221,10 @@ class SplitSettlementViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        delete_split_settlement(instance)
 
 
 class SplitInvitationViewSet(viewsets.ReadOnlyModelViewSet):

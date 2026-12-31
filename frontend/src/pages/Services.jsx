@@ -18,6 +18,7 @@ const emptyForm = {
   next_payment_date: new Date().toISOString().slice(0, 10),
   account: '',
   status: 'active',
+  pay_in_bolivares: false,
   rate_source: 'bcv_usd',
   auto_pay: true,
 };
@@ -81,20 +82,18 @@ export default function Services() {
     load(page, true);
   }, 45000);
 
-  const compatibleAccounts = (currency) => accounts.filter((a) => (
-    a.is_active !== false && (
-      a.currency === currency
-      || (a.currency === 'VES' && VES_PAYABLE.includes(currency))
-    )
-  ));
+  const compatibleAccounts = (currency, payInBolivares = false) => {
+    const target = currency === 'VES' || payInBolivares ? 'VES' : currency;
+    return accounts.filter((a) => a.is_active !== false && a.currency === target);
+  };
 
-  const preferredCompatibleAccount = (currency) => {
-    const candidates = compatibleAccounts(currency);
+  const preferredCompatibleAccount = (currency, payInBolivares = false) => {
+    const candidates = compatibleAccounts(currency, payInBolivares);
     return candidates.find((a) => a.is_default) || candidates[0] || null;
   };
 
   const openCreate = () => {
-    const account = preferredCompatibleAccount(emptyForm.currency);
+    const account = preferredCompatibleAccount(emptyForm.currency, emptyForm.pay_in_bolivares);
     setForm({
       ...emptyForm,
       account: account ? String(account.id) : '',
@@ -110,6 +109,7 @@ export default function Services() {
       currency: s.currency, billing_cycle: s.billing_cycle,
       next_payment_date: s.next_payment_date, account: s.account || '',
       status: s.status,
+      pay_in_bolivares: Boolean(s.pay_in_bolivares),
       rate_source: s.rate_source || 'bcv_usd',
       auto_pay: s.auto_pay !== false,
     });
@@ -132,6 +132,7 @@ export default function Services() {
       const payload = {
         ...form,
         account: form.account || null,
+        pay_in_bolivares: VES_PAYABLE.includes(form.currency) && Boolean(form.pay_in_bolivares),
         auto_pay: Boolean(form.auto_pay),
       };
       if (form.id) await api.patch(`/services/services/${form.id}/`, payload);
@@ -196,16 +197,34 @@ export default function Services() {
     .map(([currency, value]) => `${currency} ${fmt(value)}`)
     .join(' · ');
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
-  const accountsForCurrency = compatibleAccounts(form.currency);
-  const selectedAccount = accounts.find((a) => String(a.id) === String(form.account));
+  const accountsForCurrency = compatibleAccounts(form.currency, form.pay_in_bolivares);
   const changeCurrency = (currency) => {
     setForm((prev) => {
-      const stillValid = compatibleAccounts(currency).some(
+      const payInBolivares = VES_PAYABLE.includes(currency) ? prev.pay_in_bolivares : false;
+      const stillValid = compatibleAccounts(currency, payInBolivares).some(
         (a) => String(a.id) === String(prev.account)
       );
-      if (stillValid) return { ...prev, currency };
-      const fallback = preferredCompatibleAccount(currency);
-      return { ...prev, currency, account: fallback ? String(fallback.id) : '' };
+      if (stillValid) return { ...prev, currency, pay_in_bolivares: payInBolivares };
+      const fallback = preferredCompatibleAccount(currency, payInBolivares);
+      return {
+        ...prev,
+        currency,
+        pay_in_bolivares: payInBolivares,
+        account: fallback ? String(fallback.id) : '',
+      };
+    });
+  };
+  const togglePayInBolivares = (checked) => {
+    setForm((prev) => {
+      const stillValid = compatibleAccounts(prev.currency, checked).some(
+        (a) => String(a.id) === String(prev.account)
+      );
+      const fallback = preferredCompatibleAccount(prev.currency, checked);
+      return {
+        ...prev,
+        pay_in_bolivares: checked,
+        account: stillValid ? prev.account : (fallback ? String(fallback.id) : ''),
+      };
     });
   };
 
@@ -274,7 +293,7 @@ export default function Services() {
                       <span>
                         <strong>{cycleLabel[s.billing_cycle]}</strong> · {s.account_name || 'sin cuenta asignada'}
                       </span>
-                      {s.account_currency === 'VES' && s.currency !== 'VES' && (
+                      {s.pay_in_bolivares && s.currency !== 'VES' && (
                         <span>
                           Pago en Bs · tasa {s.rate_source_display || RATE_LABEL[s.rate_source] || 'BCV Dólar'}
                         </span>
@@ -384,11 +403,23 @@ export default function Services() {
               <Input type="date" value={form.next_payment_date} onChange={(e) => setForm({ ...form, next_payment_date: e.target.value })} required />
             </Field>
           </div>
+          {VES_PAYABLE.includes(form.currency) && (
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={Boolean(form.pay_in_bolivares)}
+                onChange={(e) => togglePayInBolivares(e.target.checked)}
+              />
+              Pagar en bolívares (usar cuenta VES y convertir con tasa)
+            </label>
+          )}
           <Field
             label="Cuenta para pagar"
             hint={accountsForCurrency.length
-              ? 'Puedes usar una cuenta en la moneda del servicio o en VES para pagar en bolívares.'
-              : `No tienes cuentas compatibles en ${form.currency}${VES_PAYABLE.includes(form.currency) ? ' ni en VES' : ''}; créala en Cuentas.`}
+              ? (form.pay_in_bolivares || form.currency === 'VES'
+                ? 'Se usará una cuenta en VES (bolívares).'
+                : `Se usará una cuenta en ${form.currency} para pagar directamente, sin convertir.`)
+              : `No tienes cuentas compatibles en ${form.currency === 'VES' || form.pay_in_bolivares ? 'VES' : form.currency}; créala en Cuentas.`}
           >
             <Select value={form.account} onChange={(e) => setForm({ ...form, account: e.target.value })}>
               <option value="">Sin asignar (usar predeterminada)</option>
@@ -399,12 +430,10 @@ export default function Services() {
               ))}
             </Select>
           </Field>
-          {form.currency !== 'VES' && (
+          {VES_PAYABLE.includes(form.currency) && form.pay_in_bolivares && (
             <Field
               label="Tasa para pagar en bolívares"
-              hint={selectedAccount?.currency === 'VES'
-                ? `Se usará la tasa ${RATE_LABEL[form.rate_source]} al cobrar.`
-                : 'Se usa cuando la cuenta de pago está en VES (bolívares).'}
+              hint={`Se usará la tasa ${RATE_LABEL[form.rate_source]} para convertir ${form.currency} a bolívares al cobrar.`}
               className="app-field--full"
             >
               <Select

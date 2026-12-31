@@ -1340,7 +1340,6 @@ a.lb-btn, a.lb-act, a.lb-quick, a.lb-action, a.lb-tile, .lb-link, .app-mobile-br
   .app-page-head .app-sub { font-size: .88rem; }
 }
 
-.app-sheet-menu .app-sheet-wide { grid-column: 1 / -1; }
 .lb-dialog.app-more-sheet[open] { height: fit-content; max-height: calc(100dvh - 24px); }
 
 @media (max-width: 1000px) {

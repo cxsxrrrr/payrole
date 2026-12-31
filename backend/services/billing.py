@@ -22,26 +22,27 @@ RATE_FIELD_BY_SOURCE = {
 def resolve_service_account(service):
     """Cuenta con la que se paga el servicio.
 
-    Prioriza la cuenta asignada; si no sirve, busca una activa en la moneda del
-    servicio y, para servicios en USD/USDT/EUR, permite una cuenta en bolívares.
+    Si el servicio se paga en bolívares, usa una cuenta activa en VES; si no,
+    usa una cuenta activa en la misma moneda del servicio (sin convertirlo).
     """
-    allowed = {service.currency}
-    if service.currency in PAYABLE_IN_VES:
-        allowed.add('VES')
-    if service.account is not None and service.account.is_active and service.account.currency in allowed:
+    if service.currency == 'VES':
+        target_currency = 'VES'
+    elif service.pay_in_bolivares:
+        if service.currency not in PAYABLE_IN_VES:
+            return None
+        target_currency = 'VES'
+    else:
+        target_currency = service.currency
+
+    if (
+        service.account is not None
+        and service.account.is_active
+        and service.account.currency == target_currency
+    ):
         return service.account
 
-    accounts = service.user.accounts.filter(is_active=True)
-    same_currency = accounts.filter(currency=service.currency)
-    account = same_currency.filter(is_default=True).first() or same_currency.first()
-    if account is not None:
-        return account
-    if service.currency in PAYABLE_IN_VES:
-        ves = accounts.filter(currency='VES')
-        account = ves.filter(is_default=True).first() or ves.first()
-        if account is not None:
-            return account
-    return None
+    accounts = service.user.accounts.filter(is_active=True, currency=target_currency)
+    return accounts.filter(is_default=True).first() or accounts.first()
 
 
 def compute_service_charge(service, account, rates=None):
@@ -54,9 +55,10 @@ def compute_service_charge(service, account, rates=None):
             'rate_source': None,
             'rate_label': None,
         }
-    if account.currency != 'VES' or service.currency not in PAYABLE_IN_VES:
+    if not service.pay_in_bolivares or account.currency != 'VES' or service.currency not in PAYABLE_IN_VES:
         raise ValueError(
-            f'No se puede pagar un servicio en {service.currency} desde una cuenta en {account.currency}.'
+            f'No se puede pagar un servicio en {service.currency} desde una cuenta en {account.currency}'
+            ' sin marcarlo como pago en bolívares.'
         )
     field, label = RATE_FIELD_BY_SOURCE.get(service.rate_source, RATE_FIELD_BY_SOURCE['bcv_usd'])
     if rates is None:
@@ -80,10 +82,9 @@ def charge_service(service, force_success=False, automatic=False):
     """Crea y procesa el pago de un servicio (manual o automático)."""
     account = resolve_service_account(service)
     if account is None:
+        target = 'VES' if service.pay_in_bolivares or service.currency == 'VES' else service.currency
         raise ValueError(
-            f'No hay una cuenta activa en {service.currency}'
-            + (' ni en VES' if service.currency in PAYABLE_IN_VES else '')
-            + f' para pagar {service.name}.'
+            f'No hay una cuenta activa en {target} para pagar {service.name}.'
         )
     rates = reference_rates() if account.currency != service.currency else None
     charge = compute_service_charge(service, account, rates)

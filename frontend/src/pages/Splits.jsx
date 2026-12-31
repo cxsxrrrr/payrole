@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import api, { errorMessage, getCached } from '../api/axios';
+import api, { errorMessage, getAllCached, getCached } from '../api/axios';
 import {
   Badge, Button, EmptyState, Field, Input, Modal, PageLoader, PanelLoader, Pager, Select,
 } from '../components/ui';
 import { useToast } from '../components/toast-context';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import {
-  ArrowLeftRight, ArrowRight, HandCoins, Mail, Pencil, Plus, Receipt, Trash2, UserPlus, X,
+  ArrowLeftRight, ArrowRight, Check, HandCoins, Mail, Pencil, Plus, Receipt, Trash2, UserPlus, X,
 } from 'lucide-react';
 
 const fmt = (v) => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -757,13 +757,18 @@ function ExpenseForm({ group, expense, onClose, onSave }) {
   );
 }
 
-function SettlementForm({ group, prefill, onClose, onSave }) {
+function SettlementForm({ group, prefill, accounts = [], onClose, onSave }) {
   const members = group.members || [];
   const selfMember = members.find((m) => m.is_self);
+  const compatibleAccounts = accounts.filter((a) => (
+    a.is_active !== false && a.currency === group.currency
+  ));
+  const preferredAccount = compatibleAccounts.find((a) => a.is_default) || compatibleAccounts[0];
   const [fromMember, setFromMember] = useState(String(prefill?.from_member ?? selfMember?.id ?? members[0]?.id ?? ''));
   const [toMember, setToMember] = useState(String(prefill?.to_member ?? members.find((m) => !m.is_self)?.id ?? members[1]?.id ?? ''));
   const [amount, setAmount] = useState(prefill?.amount ? String(prefill.amount) : '');
   const [date, setDate] = useState(toLocalInput());
+  const [account, setAccount] = useState(String(prefill?.account ?? preferredAccount?.id ?? ''));
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -773,6 +778,10 @@ function SettlementForm({ group, prefill, onClose, onSave }) {
     setError('');
     if (String(fromMember) === String(toMember)) {
       setError('Quien paga y quien recibe deben ser personas distintas.');
+      return;
+    }
+    if (!account) {
+      setError(`Selecciona una cuenta en ${group.currency} para descontar el pago.`);
       return;
     }
     const num = Number(amount);
@@ -793,6 +802,7 @@ function SettlementForm({ group, prefill, onClose, onSave }) {
         to_member: Number(toMember),
         amount: num.toFixed(2),
         date: parsedDate.toISOString(),
+        account: Number(account),
         notes: notes.trim(),
       });
     } catch (err) {
@@ -837,6 +847,21 @@ function SettlementForm({ group, prefill, onClose, onSave }) {
           <Input type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} required />
         </Field>
       </div>
+      <Field
+        label="Cuenta para descontar el pago"
+        hint={compatibleAccounts.length
+          ? 'El monto se restará del saldo de esta cuenta.'
+          : `No tienes cuentas activas en ${group.currency}. Créala en Cuentas para poder registrar el pago.`}
+      >
+        <Select value={account} onChange={(e) => setAccount(e.target.value)} required>
+          {compatibleAccounts.length === 0 && <option value="">Sin cuentas en {group.currency}</option>}
+          {compatibleAccounts.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name} ({a.currency} · {fmt(a.balance)}){a.is_default ? ' · predeterminada' : ''}
+            </option>
+          ))}
+        </Select>
+      </Field>
       <Field label="Notas" hint="Opcional">
         <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="ej. transferencia bancaria" maxLength={255} />
       </Field>
@@ -852,6 +877,7 @@ function SettlementForm({ group, prefill, onClose, onSave }) {
 function SplitGroupDetail({ groupId }) {
   const notify = useToast();
   const [group, setGroup] = useState(null);
+  const [accounts, setAccounts] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [expCount, setExpCount] = useState(0);
   const [expPage, setExpPage] = useState(1);
@@ -876,8 +902,9 @@ function SplitGroupDetail({ groupId }) {
         getCached(`/splits/groups/${groupId}/`, {}, { ttl: 12000, force }),
         getCached('/splits/expenses/', { params: { group: groupId, page: expPage } }, { ttl: 10000, force }),
         getCached('/splits/settlements/', { params: { group: groupId, page: setPage } }, { ttl: 10000, force }),
+        getAllCached('/accounts/accounts/', {}, { ttl: 60000, force }),
       ])
-        .then(([groupRes, expensesRes, settlementsRes]) => {
+        .then(([groupRes, expensesRes, settlementsRes, accountsList]) => {
           if (reqId !== reqRef.current) return;
           setGroup(groupRes.data);
           setNotFound(false);
@@ -885,6 +912,7 @@ function SplitGroupDetail({ groupId }) {
           setExpCount(expensesRes.data.count ?? expensesRes.data.length);
           setSettlements(settlementsRes.data.results || settlementsRes.data);
           setSetCount(settlementsRes.data.count ?? settlementsRes.data.length);
+          setAccounts(accountsList);
         })
         .catch((err) => {
           if (reqId !== reqRef.current) return;
@@ -1033,6 +1061,8 @@ function SplitGroupDetail({ groupId }) {
 
   const summary = group.summary;
   const members = group.members || [];
+  const allSettled = summary.members.length > 0
+    && summary.members.every((m) => Math.abs(Number(m.balance || 0)) <= 0.004);
   const pendingInvites = group.pending_invitations || [];
   const selfId = members.find((m) => m.is_self)?.id;
   const myBalance = Number(summary.my_balance || 0);
@@ -1240,8 +1270,15 @@ function SplitGroupDetail({ groupId }) {
           {setCount > 0 && (
             <section className="panel" aria-labelledby="split-payments-title">
               <div className="panel__head">
-                <h2 id="split-payments-title">Pagos registrados</h2>
-                <span className="section-label">{setCount} pago{setCount === 1 ? '' : 's'}</span>
+                <h2 id="split-payments-title">Historial de pagos</h2>
+                <span className="row-actions">
+                  <span className="section-label">{setCount} pago{setCount === 1 ? '' : 's'}</span>
+                  {allSettled && (
+                    <Badge tone="emerald">
+                      <Check size={12} aria-hidden="true" /> Todos en paz
+                    </Badge>
+                  )}
+                </span>
               </div>
               <div className="panel__body" style={{ paddingBottom: '0.75rem' }}>
                 <div className="list">
@@ -1259,11 +1296,15 @@ function SplitGroupDetail({ groupId }) {
                         <p className="list-row__meta">
                           <span className="list-row__meta__text">
                             {new Date(s.date).toLocaleDateString('es-VE', { day: 'numeric', month: 'short', year: 'numeric' })}
+                            {s.account_name ? `\u00A0· desde ${s.account_name}` : ''}
                             {s.notes ? `\u00A0· ${s.notes}` : ''}
                           </span>
                         </p>
                       </div>
                       <div className="split-payment-right">
+                        <Badge tone="emerald">
+                          <Check size={12} aria-hidden="true" /> Pagado
+                        </Badge>
                         <span className="numeric split-amount-strong">{group.currency} {fmt(s.amount)}</span>
                         <button
                           type="button"
@@ -1402,6 +1443,7 @@ function SplitGroupDetail({ groupId }) {
         <Modal open onClose={() => setSettleModal(null)} title="Registrar pago entre miembros">
           <SettlementForm
             group={group}
+            accounts={accounts}
             prefill={settleModal}
             onClose={() => setSettleModal(null)}
             onSave={saveSettlement}

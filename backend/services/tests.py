@@ -87,7 +87,8 @@ class ServiceAutoPayTests(APITestCase):
         self.assertEqual(all(s.account_id == self.usd_account.id for s in services), True)
         for svc in services:
             svc.account = self.ves_account
-            svc.save(update_fields=['account'])
+            svc.pay_in_bolivares = True
+            svc.save(update_fields=['account', 'pay_in_bolivares'])
 
         charged = process_due_services(user=self.user)
         self.assertEqual(charged, 3)
@@ -105,7 +106,10 @@ class ServiceAutoPayTests(APITestCase):
         self.assertEqual(Transaction.objects.filter(user=self.user, transaction_type='expense').count(), 3)
 
     def test_selecting_rate_changes_charge_without_changing_service_price(self):
-        svc = self._service(account=self.ves_account, rate_source='binance', next_payment_date=self.today + timedelta(days=5))
+        svc = self._service(
+            account=self.ves_account, pay_in_bolivares=True,
+            rate_source='binance', next_payment_date=self.today + timedelta(days=5),
+        )
         rates = {'usd_bs': Decimal('800'), 'eur_bs': Decimal('930'), 'usdt_bs': Decimal('970')}
         self.assertEqual(resolve_service_account(svc), self.ves_account)
         self.assertEqual(compute_service_charge(svc, self.ves_account, rates)['amount'], Decimal('9700.00'))
@@ -160,7 +164,7 @@ class ServiceAutoPayTests(APITestCase):
 
     def test_manual_pay_from_bolivar_account_converts_at_selected_rate(self):
         svc = self._service(
-            account=self.ves_account, rate_source='binance',
+            account=self.ves_account, pay_in_bolivares=True, rate_source='binance',
             next_payment_date=self.today + timedelta(days=3),
         )
         with mock.patch('payments.services.simulate_outcome', return_value=True):
@@ -200,6 +204,7 @@ class ServiceAutoPayTests(APITestCase):
             'name': 'Servicio Bs', 'amount': '10.00', 'currency': 'USD',
             'billing_cycle': 'monthly', 'next_payment_date': self.today.isoformat(),
             'account': self.ves_account.id, 'rate_source': 'binance', 'auto_pay': True,
+            'pay_in_bolivares': True,
         }
         ok = self.client.post(reverse('service-list'), payload, format='json')
         self.assertEqual(ok.status_code, 201, ok.data)
@@ -211,6 +216,12 @@ class ServiceAutoPayTests(APITestCase):
         bad = self.client.post(reverse('service-list'), {**payload, 'account': eur_account.id}, format='json')
         self.assertEqual(bad.status_code, 400)
         self.assertIn('account', bad.data)
+
+        not_bolivares = self.client.post(
+            reverse('service-list'), {**payload, 'pay_in_bolivares': False}, format='json',
+        )
+        self.assertEqual(not_bolivares.status_code, 400)
+        self.assertIn('account', not_bolivares.data)
 
     def test_service_creation_auto_pay_defaults_enabled(self):
         payload = {

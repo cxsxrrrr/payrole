@@ -34,11 +34,15 @@ class Service(models.Model):
         related_name='services',
         help_text='Cuenta con la que se paga el servicio (opcional; si falta se usa la predeterminada)',
     )
+    pay_in_bolivares = models.BooleanField(
+        default=False,
+        help_text='Pagar el servicio en bolívares desde una cuenta VES usando la tasa seleccionada.',
+    )
     rate_source = models.CharField(
         max_length=12,
         choices=RATE_SOURCE_CHOICES,
         default='bcv_usd',
-        help_text='Tasa en bolívares a usar si se paga desde una cuenta VES.',
+        help_text='Tasa en bolívares a usar si se paga en bolívares.',
     )
     auto_pay = models.BooleanField(
         default=True,

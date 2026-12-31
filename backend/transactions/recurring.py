@@ -62,15 +62,14 @@ def create_recurring_from_transaction(transaction, frequency, today=None):
     """Crea la programación recurrente a partir de un ingreso ya registrado.
 
     La transacción actual cuenta como la primera ocurrencia; la próxima fecha se
-    calcula a partir de hoy (o de la fecha de la transacción si es futura).
+    calcula a partir de la fecha del pago (la fecha de la transacción), para que
+    por ejemplo un ingreso del 25 de diciembre se repita el 25 de enero.
     """
     from .models import RecurringIncome
 
-    today = today or timezone.localdate()
     tx_date = transaction.date
     if timezone.is_aware(tx_date):
         tx_date = timezone.localtime(tx_date).date()
-    base = max(tx_date, today)
     return RecurringIncome.objects.create(
         user=transaction.user,
         name=(transaction.description or 'Ingreso recurrente')[:150],
@@ -79,7 +78,7 @@ def create_recurring_from_transaction(transaction, frequency, today=None):
         amount=transaction.amount,
         currency=transaction.account.currency,
         frequency=frequency,
-        next_date=next_occurrence(base, frequency),
+        next_date=next_occurrence(tx_date, frequency),
         status='active',
     )
 

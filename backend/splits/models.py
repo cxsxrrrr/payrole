@@ -112,6 +112,15 @@ class SplitSettlement(models.Model):
     amount = models.DecimalField(max_digits=18, decimal_places=2)
     date = models.DateTimeField(default=timezone.now)
     notes = models.CharField(max_length=255, blank=True)
+    account = models.ForeignKey(
+        'accounts.Account', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='split_settlements',
+        help_text='Cuenta desde la que se descuenta el pago (opcional en registros antiguos).',
+    )
+    transaction = models.OneToOneField(
+        'transactions.Transaction', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='split_settlement',
+    )
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='split_settlements_created')
     created_at = models.DateTimeField(auto_now_add=True)
 

@@ -336,6 +336,23 @@ class TransactionValidationTests(APITestCase):
         self.assertEqual(recurring.next_date, next_occurrence(timezone.localdate(), 'monthly'))
         self.assertEqual(recurring.status, 'active')
 
+    def test_recurring_next_date_uses_payment_date_day(self):
+        from transactions.models import RecurringIncome
+        income_cat = self.user.categories.create(name='Pago cliente', transaction_type='income')
+        payload = {
+            **self.base,
+            'transaction_type': 'income',
+            'category': income_cat.id,
+            'description': 'Pago cliente',
+            'amount': '350.00',
+            'date': '2026-12-25T12:00:00Z',
+            'recurring_frequency': 'monthly',
+        }
+        res = self.client.post('/api/transactions/transactions/', payload, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        recurring = RecurringIncome.objects.get(user=self.user)
+        self.assertEqual(recurring.next_date.isoformat(), '2027-01-25')
+
     def test_expense_or_invalid_frequency_cannot_be_recurring(self):
         res = self.client.post('/api/transactions/transactions/', {
             **self.base, 'recurring_frequency': 'monthly',

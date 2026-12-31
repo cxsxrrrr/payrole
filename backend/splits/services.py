@@ -460,3 +460,84 @@ def global_summary(user):
         ],
         'groups': groups_data,
     }
+
+
+# ─────────────────────────── Pagos (liquidaciones) ───────────────────────────
+
+def settlement_description(settlement):
+    group = settlement.group
+    return (
+        f'Pago compartido: {settlement.from_member.name} → '
+        f'{settlement.to_member.name} · {group.name}'
+    )[:255]
+
+
+def _settlement_category(user):
+    from transactions.models import Category
+    category, _ = Category.objects.get_or_create(
+        user=user,
+        name='Gastos compartidos',
+        transaction_type='expense',
+        defaults={'color': '#8b5cf6', 'is_default': True},
+    )
+    return category
+
+
+def create_settlement_transaction(settlement):
+    """Registra el gasto del pago en la cuenta elegida y descuenta su saldo."""
+    from transactions.models import Transaction
+    from transactions.services import adjust_after_create
+
+    account = settlement.account
+    if account is None:
+        return None
+    tx = Transaction.objects.create(
+        user=account.user,
+        account=account,
+        category=_settlement_category(account.user),
+        transaction_type='expense',
+        amount=settlement.amount,
+        description=settlement_description(settlement),
+        date=settlement.date,
+        status='completed',
+    )
+    adjust_after_create(tx)
+    settlement.transaction = tx
+    settlement.save(update_fields=['transaction'])
+    return tx
+
+
+def sync_settlement_transaction(settlement, old_account=None, old_amount=None):
+    """Actualiza el movimiento contable cuando cambia un pago registrado."""
+    tx = settlement.transaction
+    if tx is None:
+        if settlement.account is not None:
+            create_settlement_transaction(settlement)
+        return tx
+    from transactions.services import adjust_after_update
+
+    previous_account = old_account or tx.account
+    previous_amount = old_amount if old_amount is not None else tx.amount
+    previous_status = tx.status
+    previous_type = tx.transaction_type
+    tx.account = settlement.account
+    tx.user = settlement.account.user
+    tx.amount = settlement.amount
+    tx.date = settlement.date
+    tx.description = settlement_description(settlement)
+    tx.save()
+    adjust_after_update(tx, previous_account, previous_amount, previous_status, previous_type)
+    return tx
+
+
+def delete_split_settlement(settlement):
+    """Elimina el pago y revierte su efecto en la cuenta y en las transacciones."""
+    from transactions.services import adjust_after_delete
+
+    tx = settlement.transaction
+    if tx is not None:
+        adjust_after_delete(tx)
+        settlement.transaction = None
+        settlement.save(update_fields=['transaction'])
+        tx.delete()
+    settlement.delete()

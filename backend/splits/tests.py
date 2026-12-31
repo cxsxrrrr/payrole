@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from accounts.models import User
+from accounts.models import Account, User
 
 from .models import GroupMember, SplitExpense, SplitGroup, SplitInvitation
 from .services import allocate_amount, compute_shares
@@ -53,6 +53,10 @@ class SplitApiTests(APITestCase):
             username='splituser', email='split@test.com', password='S3gura#123', first_name='Carlos'
         )
         self.other = User.objects.create_user(username='other', email='other@test.com', password='S3gura#123')
+        self.account = Account.objects.create(
+            user=self.user, name='Cuenta USD', account_type='bank', currency='USD',
+            balance=Decimal('500'),
+        )
         self.client.force_authenticate(user=self.user)
 
     def make_group(self, name='Viaje', members=('Ana', 'Luis'), currency='USD'):
@@ -155,8 +159,13 @@ class SplitApiTests(APITestCase):
         res = self.client.post(reverse('split-settlement-list'), {
             'group': group.id, 'from_member': ana.id, 'to_member': me.id,
             'amount': '20.00', 'notes': 'Transferencia', 'date': timezone.now().isoformat(),
+            'account': self.account.id,
         }, format='json')
         self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data['account_name'], 'Cuenta USD')
+        self.assertTrue(res.data['is_paid'])
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, Decimal('480'))
         detail = self.client.get(reverse('split-group-detail', args=[group.id]), format='json').data['summary']
         by_name = {m['name']: m['balance'] for m in detail['members']}
         self.assertEqual(by_name['Carlos'], 40.0)
@@ -164,14 +173,45 @@ class SplitApiTests(APITestCase):
 
         same = self.client.post(reverse('split-settlement-list'), {
             'group': group.id, 'from_member': ana.id, 'to_member': ana.id, 'amount': '5.00',
+            'account': self.account.id,
         }, format='json')
         self.assertEqual(same.status_code, 400)
 
         self.client.delete(reverse('split-settlement-detail', args=[res.data['id']]))
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, Decimal('500'))
         detail = self.client.get(reverse('split-group-detail', args=[group.id]), format='json').data['summary']
         by_name = {m['name']: m['balance'] for m in detail['members']}
         self.assertEqual(by_name['Carlos'], 60.0)
         self.assertEqual(by_name['Ana'], -30.0)
+
+    def test_settlement_requires_owned_account_in_group_currency(self):
+        group, me, (ana, luis) = self.make_group()
+        base = {
+            'group': group.id, 'from_member': ana.id, 'to_member': me.id,
+            'amount': '10.00', 'date': timezone.now().isoformat(),
+        }
+        missing = self.client.post(reverse('split-settlement-list'), base, format='json')
+        self.assertEqual(missing.status_code, 400)
+        self.assertIn('account', missing.data)
+
+        eur_account = Account.objects.create(
+            user=self.user, name='Cuenta EUR', account_type='bank', currency='EUR', balance=Decimal('100'),
+        )
+        wrong_currency = self.client.post(
+            reverse('split-settlement-list'), {**base, 'account': eur_account.id}, format='json',
+        )
+        self.assertEqual(wrong_currency.status_code, 400)
+        self.assertIn('account', wrong_currency.data)
+
+        other_account = Account.objects.create(
+            user=self.other, name='Ajena USD', account_type='bank', currency='USD', balance=Decimal('100'),
+        )
+        foreign = self.client.post(
+            reverse('split-settlement-list'), {**base, 'account': other_account.id}, format='json',
+        )
+        self.assertEqual(foreign.status_code, 400)
+        self.assertIn('account', foreign.data)
 
     def test_update_and_delete_expense_recalculates(self):
         group, me, (ana, luis) = self.make_group()
@@ -304,6 +344,7 @@ class SplitApiTests(APITestCase):
             ])
         self.client.post(reverse('split-settlement-list'), {
             'group': group.id, 'from_member': ana.id, 'to_member': luis.id, 'amount': '5.00',
+            'account': self.account.id,
         }, format='json')
 
         with CaptureQueriesContext(connection) as queries:
@@ -592,11 +633,18 @@ class SplitInvitationTests(APITestCase):
         self.assertFalse(guest_global['groups'][0]['is_owner'])
 
         # El invitado puede registrar pagos y gastos en el grupo compartido
+        guest_account = Account.objects.create(
+            user=self.guest, name='Cuenta Guest USD', account_type='bank', currency='USD',
+            balance=Decimal('200'),
+        )
         settle = self.guest_client.post(reverse('split-settlement-list'), {
             'group': self.group_id, 'from_member': linked['id'], 'to_member': self.me['id'],
             'amount': '20.00', 'date': timezone.now().isoformat(),
+            'account': guest_account.id,
         }, format='json')
         self.assertEqual(settle.status_code, 201, settle.data)
+        guest_account.refresh_from_db()
+        self.assertEqual(guest_account.balance, Decimal('180'))
         guest_summary2 = self.guest_client.get(reverse('split-group-detail', args=[self.group_id]), format='json').data['summary']
         self.assertEqual(guest_summary2['my_balance'], -30.0)
 

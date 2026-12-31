@@ -39,7 +39,7 @@ class SplitExpenseAdmin(admin.ModelAdmin):
 
 @admin.register(SplitSettlement)
 class SplitSettlementAdmin(admin.ModelAdmin):
-    list_display = ('group', 'from_member', 'to_member', 'amount', 'date')
+    list_display = ('group', 'from_member', 'to_member', 'amount', 'account', 'date')
     search_fields = ('group__name',)
 
 

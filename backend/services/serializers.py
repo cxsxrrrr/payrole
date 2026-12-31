@@ -31,17 +31,27 @@ class ServiceSerializer(serializers.ModelSerializer):
         user = getattr(request, 'user', None)
         account = attrs.get('account', getattr(self.instance, 'account', None))
         currency = attrs.get('currency', getattr(self.instance, 'currency', 'USD'))
+        pay_in_bolivares = attrs.get(
+            'pay_in_bolivares', getattr(self.instance, 'pay_in_bolivares', False),
+        )
+        if currency == 'VES':
+            pay_in_bolivares = False
+            attrs['pay_in_bolivares'] = False
+        if pay_in_bolivares and currency not in ('USD', 'USDT', 'EUR'):
+            raise serializers.ValidationError({
+                'pay_in_bolivares': 'Solo los servicios en USD, USDT o EUR pueden pagarse en bolívares.',
+            })
         if account is not None and user is not None and account.user_id != user.id:
             raise serializers.ValidationError({'account': 'Esta cuenta no te pertenece.'})
         if account is not None and not account.is_active:
             raise serializers.ValidationError({'account': 'La cuenta está inactiva.'})
-        if account is not None and currency and account.currency != currency:
-            allowed = account.currency == 'VES' and currency in ('USD', 'USDT', 'EUR')
-            if not allowed:
-                raise serializers.ValidationError({
-                    'account': (
-                        f'La cuenta debe estar en {currency} o en VES (bolívares) '
-                        'para pagar este servicio.'
-                    ),
-                })
+        if account is not None and currency:
+            expected = 'VES' if pay_in_bolivares else currency
+            if account.currency != expected:
+                message = (
+                    'Para pagar en bolívares la cuenta debe estar en VES.'
+                    if pay_in_bolivares
+                    else f'La cuenta debe estar en {currency} para pagar este servicio directamente.'
+                )
+                raise serializers.ValidationError({'account': message})
         return attrs

@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.db import transaction
 from rest_framework import serializers
 
-from accounts.models import User
+from accounts.models import Account, User
 from accounts.services import resolve_user_by_email
 
 from .models import (
@@ -11,8 +11,8 @@ from .models import (
     SplitInvitation, SplitSettlement,
 )
 from .services import (
-    compute_shares, invite_member_account, member_is_self, user_display_name,
-    user_in_group,
+    compute_shares, create_settlement_transaction, invite_member_account,
+    member_is_self, sync_settlement_transaction, user_display_name, user_in_group,
 )
 
 
@@ -330,18 +330,27 @@ class SplitExpenseSerializer(serializers.ModelSerializer):
 class SplitSettlementSerializer(serializers.ModelSerializer):
     from_name = serializers.CharField(source='from_member.name', read_only=True)
     to_name = serializers.CharField(source='to_member.name', read_only=True)
+    account_name = serializers.CharField(source='account.name', read_only=True)
+    is_paid = serializers.SerializerMethodField()
     group = serializers.PrimaryKeyRelatedField(queryset=SplitGroup.objects.all())
     from_member = serializers.PrimaryKeyRelatedField(queryset=GroupMember.objects.all())
     to_member = serializers.PrimaryKeyRelatedField(queryset=GroupMember.objects.all())
+    account = serializers.PrimaryKeyRelatedField(
+        queryset=Account.objects.all(), required=False, allow_null=True,
+    )
 
     class Meta:
         model = SplitSettlement
         fields = [
             'id', 'group', 'from_member', 'from_name', 'to_member', 'to_name',
-            'amount', 'date', 'notes', 'created_at',
+            'amount', 'date', 'notes', 'account', 'account_name', 'is_paid',
+            'created_at',
         ]
-        read_only_fields = ['id', 'from_name', 'to_name', 'created_at']
+        read_only_fields = ['id', 'from_name', 'to_name', 'account_name', 'is_paid', 'created_at']
         extra_kwargs = {'notes': {'required': False, 'allow_blank': True}}
+
+    def get_is_paid(self, obj):
+        return True
 
     def validate(self, attrs):
         request = self.context.get('request')
@@ -363,13 +372,38 @@ class SplitSettlementSerializer(serializers.ModelSerializer):
         amount = attrs.get('amount', self.instance.amount if self.instance else None)
         if amount is not None and amount <= 0:
             raise serializers.ValidationError({'amount': 'El monto debe ser mayor que cero.'})
+
+        account = attrs.get('account', getattr(self.instance, 'account', None))
+        if self.instance is None and account is None:
+            raise serializers.ValidationError({
+                'account': 'Selecciona la cuenta desde la que se descuenta el pago.',
+            })
+        if account is not None:
+            user = getattr(request, 'user', None)
+            if user is not None and account.user_id != user.id:
+                raise serializers.ValidationError({'account': 'Esta cuenta no te pertenece.'})
+            if not account.is_active:
+                raise serializers.ValidationError({'account': 'La cuenta está inactiva.'})
+            if account.currency != group.currency:
+                raise serializers.ValidationError({
+                    'account': f'La cuenta debe estar en {group.currency} para registrar este pago.',
+                })
         return attrs
 
+    @transaction.atomic
     def create(self, validated_data):
         user = validated_data.pop('created_by', None) or self.context['request'].user
-        return SplitSettlement.objects.create(created_by=user, **validated_data)
+        settlement = SplitSettlement.objects.create(created_by=user, **validated_data)
+        create_settlement_transaction(settlement)
+        return settlement
 
+    @transaction.atomic
     def update(self, instance, validated_data):
         validated_data.pop('created_by', None)
         validated_data.pop('group', None)
-        return super().update(instance, validated_data)
+        tx = instance.transaction
+        old_account = tx.account if tx else None
+        old_amount = tx.amount if tx else None
+        instance = super().update(instance, validated_data)
+        sync_settlement_transaction(instance, old_account=old_account, old_amount=old_amount)
+        return instance

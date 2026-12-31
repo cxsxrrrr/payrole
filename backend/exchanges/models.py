@@ -4,10 +4,9 @@ from django.utils import timezone
 
 
 class DailyRate(models.Model):
-    """Registro diario de tasas de referencia (BCV + Binance P2P)."""
+    """Registro diario de tasas de referencia generales (BCV + Binance P2P)."""
 
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='daily_rates')
-    date = models.DateField(default=timezone.localdate)
+    date = models.DateField(default=timezone.localdate, unique=True)
     usd_bs = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True, help_text='BCV dólar (Bs por USD)')
     eur_bs = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True, help_text='BCV euro (Bs por EUR)')
     usdt_bs = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True, help_text='Binance P2P USDT→Bs (venta)')
@@ -18,7 +17,6 @@ class DailyRate(models.Model):
 
     class Meta:
         ordering = ['-date']
-        unique_together = ['user', 'date']
 
     def __str__(self):
         return f"{self.date.isoformat()} · USD {self.usd_bs or '—'} · EUR {self.eur_bs or '—'} · USDT {self.usdt_bs or '—'}"

@@ -5,6 +5,7 @@ import PrivateRoute from './components/PrivateRoute';
 import Layout from './components/Layout';
 import ThemeToggle from './components/ThemeToggle';
 import BrandMark from './components/BrandMark';
+import BrandLoader from './components/BrandLoader';
 import { pageLoaders } from './routes';
 import { Wallet, ArrowUpRight, Bell } from 'lucide-react';
 
@@ -23,7 +24,7 @@ const Recurring = lazy(pageLoaders['/recurring']);
 function Suspender() {
   return (
     <div className="app-route-loader" role="status" aria-live="polite">
-      <span className="lb-spinner" aria-hidden="true" />
+      <BrandLoader size="lg" />
       <span className="sr-only">Cargando página…</span>
     </div>
   );

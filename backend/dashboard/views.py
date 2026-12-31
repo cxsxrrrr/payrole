@@ -151,8 +151,8 @@ class DashboardSummaryView(APIView):
         process_due_recurring_incomes(user=user)
         process_due_services(user=user)
         now = timezone.now()
-        capture_today_if_missing(user)
-        rates = reference_rates(user)
+        capture_today_if_missing()
+        rates = reference_rates()
 
         accounts = list(Account.objects.filter(user=user).only('id', 'currency', 'balance'))
         pending_by_account = pending_totals_by_account(user)

@@ -1,6 +1,7 @@
 import { useId, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import BrandLoader from './BrandLoader';
 
 const BTN_VARIANTS = {
   primary: 'lb-btn--cobalt',
@@ -262,7 +263,7 @@ export function EmptyState({ icon: Icon, title, text, action }) {
 export function PageLoader({ text = 'Cargando…' }) {
   return (
     <div className="app-loader" role="status" aria-live="polite">
-      <span className="lb-spinner" aria-hidden="true" />
+      <BrandLoader size="md" />
       <span className="app-loader__text">{text}</span>
     </div>
   );
@@ -271,7 +272,7 @@ export function PageLoader({ text = 'Cargando…' }) {
 export function PanelLoader({ text = 'Cargando…' }) {
   return (
     <div className="app-panel-loading" role="status" aria-live="polite">
-      <span className="lb-spinner" aria-hidden="true" />
+      <BrandLoader size="sm" />
       <span>{text}</span>
     </div>
   );

@@ -60,7 +60,7 @@ def compute_service_charge(service, account, rates=None):
         )
     field, label = RATE_FIELD_BY_SOURCE.get(service.rate_source, RATE_FIELD_BY_SOURCE['bcv_usd'])
     if rates is None:
-        rates = reference_rates(service.user)
+        rates = reference_rates()
     rate = rates.get(field)
     if not rate:
         raise ValueError(f'No hay tasa {label} disponible para convertir a bolívares.')
@@ -85,7 +85,7 @@ def charge_service(service, force_success=False, automatic=False):
             + (' ni en VES' if service.currency in PAYABLE_IN_VES else '')
             + f' para pagar {service.name}.'
         )
-    rates = reference_rates(service.user) if account.currency != service.currency else None
+    rates = reference_rates() if account.currency != service.currency else None
     charge = compute_service_charge(service, account, rates)
     prefix = 'Pago automático' if automatic else 'Pago del servicio'
     description = f'{prefix}: {service.name}'

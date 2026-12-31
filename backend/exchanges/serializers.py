@@ -11,7 +11,6 @@ class DailyRateSerializer(serializers.ModelSerializer):
     class Meta:
         model = DailyRate
         fields = ['id', 'date', 'usd_bs', 'eur_bs', 'usdt_bs', 'sources', 'notes', 'delta_usd', 'delta_usdt', 'created_at', 'updated_at']
-        read_only_fields = ['user']
 
     def _positive_rate(self, value, label):
         if value is not None and value <= 0:
@@ -28,7 +27,7 @@ class DailyRateSerializer(serializers.ModelSerializer):
         return self._positive_rate(value, 'Binance')
 
     def _prev(self, obj):
-        return DailyRate.objects.filter(user=obj.user, date__lt=obj.date).order_by('-date').first()
+        return DailyRate.objects.filter(date__lt=obj.date).order_by('-date').first()
 
     def get_delta_usd(self, obj):
         prev = self._prev(obj)

@@ -29,7 +29,7 @@ class ServiceAutoPayTests(APITestCase):
             balance=Decimal('50000'),
         )
         DailyRate.objects.create(
-            user=self.user, date=self.today,
+            date=self.today,
             usd_bs=Decimal('800'), eur_bs=Decimal('930'), usdt_bs=Decimal('970'),
         )
         self.client.force_authenticate(user=self.user)

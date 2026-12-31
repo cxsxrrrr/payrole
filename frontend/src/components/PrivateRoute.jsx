@@ -1,5 +1,6 @@
 import { Navigate, Outlet } from 'react-router-dom';
 import { useUser } from '@clerk/react';
+import BrandLoader from './BrandLoader';
 
 export default function PrivateRoute() {
   const { isLoaded, isSignedIn } = useUser();
@@ -7,7 +8,7 @@ export default function PrivateRoute() {
   if (!isLoaded) {
     return (
       <div className="app-route-loader" role="status" aria-live="polite">
-        <span className="lb-spinner" aria-hidden="true" />
+        <BrandLoader size="lg" />
         <span className="sr-only">Comprobando sesión…</span>
       </div>
     );

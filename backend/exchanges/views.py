@@ -22,16 +22,17 @@ class DailyRateViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return DailyRate.objects.select_related('user').filter(user=self.request.user).order_by('-date')
+        # Tasas generales: una sola tabla compartida, sin filtrar por usuario.
+        return DailyRate.objects.all().order_by('-date', '-id')
 
     def list(self, request, *args, **kwargs):
-        capture_today_if_missing(request.user)
+        capture_today_if_missing()
         return super().list(request, *args, **kwargs)
 
     @action(detail=False, methods=['get'])
     def suggest(self, request):
-        suggestion = suggest_daily_rates(request.user)
-        capture_today_if_missing(request.user, suggestion=suggestion)
+        suggestion = suggest_daily_rates()
+        capture_today_if_missing(suggestion=suggestion)
         return Response(suggestion)
 
     @action(detail=False, methods=['post'])
@@ -66,7 +67,6 @@ class DailyRateViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         obj, _created = DailyRate.objects.update_or_create(
-            user=request.user,
             date=date_value,
             defaults={
                 'usd_bs': parsed['usd_bs'],
@@ -84,7 +84,7 @@ class DailyRateViewSet(viewsets.ModelViewSet):
             days = max(1, min(int(request.query_params.get('days', 30)), 365))
         except (TypeError, ValueError):
             days = 30
-        rows = DailyRate.objects.filter(user=request.user).order_by('-date').values_list(
+        rows = DailyRate.objects.all().order_by('-date').values_list(
             'date', 'usd_bs', 'eur_bs', 'usdt_bs'
         )[:days]
         return Response([

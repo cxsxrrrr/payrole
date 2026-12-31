@@ -128,11 +128,12 @@ def _round2(value):
         return None
 
 
-def suggest_daily_rates(user):
+def suggest_daily_rates(user=None):
     """Valores sugeridos para el registro de hoy: intento de fetch, si no, último valor guardado."""
     bcv = fetch_bcv_rates()
     usdt = fetch_binance_p2p_usdt_ves()
-    last = user.daily_rates.order_by('-date').only('usd_bs', 'eur_bs', 'usdt_bs').first()
+    # Las tasas son generales y compartidas por todos los usuarios.
+    last = DailyRate.objects.order_by('-date').only('usd_bs', 'eur_bs', 'usdt_bs').first()
 
     def pick_choice(new, fallback_key, default=None):
         if new is not None:
@@ -176,21 +177,17 @@ def suggest_daily_rates(user):
     }
 
 
-def capture_today_if_missing(user, suggestion=None):
-    """Guarda automáticamente el registro de hoy si aún no existe.
-    Se invoca al abrir la app (dashboard) y en los endpoints de tasas."""
-    if user is None or not getattr(user, 'is_active', True):
-        return None
+def capture_today_if_missing(user=None, suggestion=None):
+    """Guarda automáticamente el registro general de hoy si aún no existe."""
     today = dj_timezone.localdate()
-    if DailyRate.objects.filter(user=user, date=today).exists():
+    if DailyRate.objects.filter(date=today).exists():
         return None
     if suggestion is None:
-        suggestion = suggest_daily_rates(user)
+        suggestion = suggest_daily_rates()
     if not any(suggestion.get(k) for k in ('usd_bs', 'eur_bs', 'usdt_bs')):
         return None
     try:
         return DailyRate.objects.create(
-            user=user,
             date=today,
             usd_bs=suggestion.get('usd_bs') or None,
             eur_bs=suggestion.get('eur_bs') or None,
@@ -203,12 +200,12 @@ def capture_today_if_missing(user, suggestion=None):
         return None
 
 
-def reference_rates(user, row=None):
-    """Tasas del día para conversión (lo más reciente en DailyRate).
+def reference_rates(user=None, row=None):
+    """Tasas generales del día para conversión (lo más reciente en DailyRate).
     Devuelve {'usd_bs', 'eur_bs', 'usdt_bs'} con fallback a valores de referencia de entorno.
     Acepta `row` para reutilizar una fila ya cargada y evitar consultas repetidas."""
     if row is None:
-        row = DailyRate.objects.filter(user=user).only('usd_bs', 'eur_bs', 'usdt_bs').order_by('-date').first()
+        row = DailyRate.objects.only('usd_bs', 'eur_bs', 'usdt_bs').order_by('-date').first()
     usd_bs = row.usd_bs if row and row.usd_bs is not None else None
     eur_bs = row.eur_bs if row and row.eur_bs is not None else None
     usdt_bs = row.usdt_bs if row and row.usdt_bs is not None else None
@@ -236,9 +233,7 @@ def usd_equivalent(user, amount, currency, rates=None):
     if currency == 'USDT':
         return amount
     if rates is None:
-        if not user:
-            return None
-        rates = reference_rates(user)
+        rates = reference_rates()
     if currency == 'VES':
         rate = rates['usdt_bs']
         return amount / rate if rate else None

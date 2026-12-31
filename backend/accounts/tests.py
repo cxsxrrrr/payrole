@@ -265,39 +265,45 @@ class DailyRateTests(APITestCase):
         from exchanges.models import DailyRate
         res = self.client.post(reverse('daily-rate-upsert'), {'usd_bs': '60.50', 'usdt_bs': '61.10'}, format='json')
         self.assertEqual(res.status_code, status.HTTP_200_OK)
-        row = DailyRate.objects.get(user=self.user)
+        row = DailyRate.objects.get(date=date.today())
         self.assertEqual(row.date, date.today())
         self.assertEqual(float(row.usd_bs), 60.50)
 
         res = self.client.post(reverse('daily-rate-upsert'), {'usd_bs': '60.90'}, format='json')
         row.refresh_from_db()
         self.assertEqual(row.usd_bs, Decimal('60.90'))
-        self.assertEqual(DailyRate.objects.filter(user=self.user, date=date.today()).count(), 1)
+        self.assertEqual(DailyRate.objects.filter(date=date.today()).count(), 1)
 
     def test_series_deltas(self):
         from exchanges.models import DailyRate
-        DailyRate.objects.create(user=self.user, date=date.today() - timedelta(days=2), usd_bs='60.00', usdt_bs='60.50')
-        DailyRate.objects.create(user=self.user, date=date.today() - timedelta(days=1), usd_bs='60.20', usdt_bs='60.80')
+        DailyRate.objects.create(date=date.today() - timedelta(days=2), usd_bs='60.00', usdt_bs='60.50')
+        DailyRate.objects.create(date=date.today() - timedelta(days=1), usd_bs='60.20', usdt_bs='60.80')
         res = self.client.get(reverse('daily-rate-series') + '?days=30', format='json')
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertEqual(len(res.data), 2)
         self.assertEqual(float(res.data[0]['usd_bs']), 60.20)
         self.assertEqual(float(res.data[1]['usd_bs']), 60.00)
 
-    def test_daily_rate_is_per_user(self):
+    def test_daily_rate_is_global_and_shared(self):
         from exchanges.models import DailyRate
+        DailyRate.objects.create(date=date.today(), usd_bs='60.00')
         other = User.objects.create_user(username='u4', email='u4@test.com', password='S3gura#123')
-        DailyRate.objects.create(user=other, date=date.today(), usd_bs='99.99')
-        DailyRate.objects.create(user=self.user, date=date.today(), usd_bs='60.00')
-        res = self.client.get(reverse('daily-rate-list'), format='json')
+        other_client = self.client_class()
+        other_client.force_authenticate(user=other)
+        res = other_client.get(reverse('daily-rate-list'), format='json')
         self.assertEqual(res.data['count'], 1)
         self.assertEqual(float(res.data['results'][0]['usd_bs']), 60.00)
+
+        # Otro usuario actualiza la misma fila general; no crea una por usuario
+        upd = other_client.post(reverse('daily-rate-upsert'), {'usd_bs': '61.50'}, format='json')
+        self.assertEqual(upd.status_code, 200)
+        self.assertEqual(DailyRate.objects.filter(date=date.today()).count(), 1)
+        self.assertEqual(float(DailyRate.objects.get(date=date.today()).usd_bs), 61.50)
 
     def test_listing_is_paginated(self):
         from exchanges.models import DailyRate
         for i in range(12):
             DailyRate.objects.create(
-                user=self.user,
                 date=date.today() - timedelta(days=i),
                 usd_bs='60.00',
                 usdt_bs='60.50',
@@ -327,27 +333,27 @@ class DailyRateTests(APITestCase):
     def test_auto_capture_happens_on_list(self):
         from unittest import mock
         from exchanges.models import DailyRate
-        self.assertEqual(DailyRate.objects.filter(user=self.user).count(), 0)
+        self.assertEqual(DailyRate.objects.count(), 0)
         with mock.patch('exchanges.services.suggest_daily_rates', return_value={
             'usd_bs': '804.81', 'eur_bs': '932.81', 'usdt_bs': '973.00', 'sources': 'dolarapi + p2p',
         }):
             res = self.client.get(reverse('daily-rate-list'), format='json')
         self.assertEqual(res.status_code, status.HTTP_200_OK)
-        row = DailyRate.objects.get(user=self.user, date=date.today())
+        row = DailyRate.objects.get(date=date.today())
         self.assertEqual(float(row.usd_bs), 804.81)
         self.assertEqual(row.notes, 'Captura automática')
 
     def test_auto_capture_does_not_overwrite_manual(self):
         from unittest import mock
         from exchanges.models import DailyRate
-        DailyRate.objects.create(user=self.user, date=date.today(), usd_bs='999.99', sources='manual')
+        DailyRate.objects.create(date=date.today(), usd_bs='999.99', sources='manual')
         with mock.patch('exchanges.services.suggest_daily_rates', return_value={
             'usd_bs': '804.81', 'eur_bs': None, 'usdt_bs': None, 'sources': 'dolarapi',
         }):
             res = self.client.get(reverse('daily-rate-list'), format='json')
-        row = DailyRate.objects.get(user=self.user, date=date.today())
+        row = DailyRate.objects.get(date=date.today())
         self.assertEqual(float(row.usd_bs), 999.99)
-        self.assertEqual(DailyRate.objects.filter(user=self.user, date=date.today()).count(), 1)
+        self.assertEqual(DailyRate.objects.filter(date=date.today()).count(), 1)
 
 
 class CalendarAndEmailTests(APITestCase):
@@ -552,7 +558,7 @@ class ConversionTests(APITestCase):
 
     def test_total_uses_daily_p2p_rate(self):
         from exchanges.models import DailyRate
-        DailyRate.objects.create(user=self.user, date=date.today(), usd_bs=Decimal('900.00'), usdt_bs=Decimal('975.00'), eur_bs=Decimal('1040.00'))
+        DailyRate.objects.create(date=date.today(), usd_bs=Decimal('900.00'), usdt_bs=Decimal('975.00'), eur_bs=Decimal('1040.00'))
         res = self.client.get(reverse('dashboard-summary'), format='json')
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertEqual(res.data['total_balance'], round(500 + 6 / 975, 2))
@@ -560,7 +566,7 @@ class ConversionTests(APITestCase):
 
     def test_total_skips_unconvertible_currency(self):
         from exchanges.models import DailyRate
-        DailyRate.objects.create(user=self.user, date=date.today(), usdt_bs=Decimal('975.00'))
+        DailyRate.objects.create(date=date.today(), usdt_bs=Decimal('975.00'))
         self.user.accounts.create(name='XAU', account_type='other', currency='XAU', balance=Decimal('2'))
         res = self.client.get(reverse('dashboard-summary'), format='json')
         self.assertEqual(res.status_code, status.HTTP_200_OK)
@@ -620,7 +626,7 @@ class InputValidationTests(APITestCase):
         self.assertEqual(empty.status_code, 400)
 
         from exchanges.models import DailyRate
-        row = DailyRate.objects.create(user=self.user, date=date.today(), usd_bs=Decimal('60'))
+        row = DailyRate.objects.create(date=date.today(), usd_bs=Decimal('60'))
         patch = self.client.patch(reverse('daily-rate-detail', args=[row.id]), {'usd_bs': '0'}, format='json')
         self.assertEqual(patch.status_code, 400)
         self.assertIn('usd_bs', patch.data)

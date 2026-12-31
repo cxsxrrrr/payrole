@@ -24,7 +24,7 @@ class QueryEfficiencyTests(APITestCase):
 
         today = timezone.localdate()
         DailyRate.objects.create(
-            user=self.user, date=today,
+            date=today,
             usd_bs=Decimal('800'), eur_bs=Decimal('930'), usdt_bs=Decimal('970'),
         )
 
@@ -204,7 +204,7 @@ class CategoryBreakdownTests(APITestCase):
         self.client.force_authenticate(user=self.user)
         today = timezone.localdate()
         DailyRate.objects.create(
-            user=self.user, date=today,
+            date=today,
             usd_bs=Decimal('800'), eur_bs=Decimal('930'), usdt_bs=Decimal('970'),
         )
         usd = Account.objects.create(user=self.user, name='USD', account_type='bank', currency='USD')

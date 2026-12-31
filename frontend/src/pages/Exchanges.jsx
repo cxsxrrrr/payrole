@@ -208,7 +208,7 @@ export default function Exchanges() {
         <div>
           <h1>Cambios de moneda</h1>
           <p className="app-sub">
-            Control diario · <span className="highlight">BCV dólar</span>{' '}
+            Tasas generales para toda la app · <span className="highlight">BCV dólar</span>{' '}
             <span className="highlight highlight--pink">BCV euro</span> y{' '}
             <span className="highlight highlight--mint">Binance P2P USDT→Bs (venta)</span>
           </p>

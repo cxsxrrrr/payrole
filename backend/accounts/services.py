@@ -45,14 +45,7 @@ def merge_user_data(source, target):
                 category.user = target
                 category.save(update_fields=['user'])
 
-        # Tipos de cambio diarios: unique (user, date).
-        for rate in DailyRate.objects.filter(user=source):
-            duplicate = DailyRate.objects.filter(user=target, date=rate.date).exclude(pk=rate.pk).first()
-            if duplicate is not None:
-                rate.delete()
-            else:
-                rate.user = target
-                rate.save(update_fields=['user'])
+        # Las tasas diarias ahora son generales (no pertenecen a un usuario).
 
         # Tokens de auth antiguos: el usuario activo conserva el suyo.
         from rest_framework.authtoken.models import Token

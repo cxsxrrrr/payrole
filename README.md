@@ -93,7 +93,8 @@ cd frontend && npm run build        # verificación de compilación
 | Servicios | CRUD + ciclo de facturación + "Pagar ahora" (procesa pago, crea gasto, adelanta la fecha, marca recordatorios) |
 | Cambios | Control diario (12:00 Caracas): BCV dólar, BCV euro y Binance P2P USDT→Bs (venta). Captura sugerida (scrap BCV + P2P con filtro de anuncios), mediana P2P, gráfico 30 días e histórico con variaciones |
 | Pagos | Métodos de pago (tarjeta/PayPal) + pagos centralizados con procesamiento simulado |
-| Recordatorios | Auto-generados por servicios activos + CRUD + dismiss/snooze + envío por email |
+| Recordatorios | Auto-generados por servicios activos + CRUD + dismiss/snooze + envío por Telegram/email |
+| Ahorros | Metas de ahorro (PC, viaje, etc.) con abonos/retiros e historial + simulador de cuenta de ahorros con interés compuesto configurable |
 | Gastos compartidos | Grupos con miembros, gastos repartidos en partes iguales / montos exactos / porcentajes / partes, saldos por miembro, sugerencias de liquidación, pagos entre miembros e **invitaciones a otras cuentas de Payrole** por correo: el invitado recibe una notificación en la campana y puede aceptar o rechazar; al aceptar se vincula como miembro y comparte el grupo (API `/api/splits/…` y `/api/splits/notifications/…`) |
 | Dashboard | Hero con balance total / flujo neto, balance histórico, balances por moneda, flujo mensual (6 meses), próximos vencimientos con botón "Pagar", movimientos recientes y accesos rápidos |
 
@@ -137,6 +138,19 @@ cd frontend && npm run build        # verificación de compilación
 Comandos del bot: `/start CÓDIGO`, `/estado`, `/desenlazar`, `/ayuda`. Un chat de
 Telegram solo puede estar enlazado a una cuenta a la vez y cada usuario solo
 recibe sus propios recordatorios.
+
+## Ahorros
+
+Módulo `/savings` (API `/api/savings/`):
+
+- **Metas** (`/api/savings/goals/`): nombre, descripción, monto objetivo, moneda,
+  fecha meta opcional, icono y prioridad. Cada meta acumula abonos y retiros
+  (`/api/savings/entries/`); al alcanzar el monto objetivo se marca como cumplida
+  automáticamente. Permite historial de movimientos y eliminar movimientos.
+- **Simulador** (`/api/savings/settings/`, `/api/savings/simulate/`): guarda la
+  configuración por usuario (interés anual %, capital inicial, abono mensual, plazo
+  en meses y moneda) y devuelve saldo final, total aportado, interés ganado y la
+  proyección mes a mes con interés compuesto mensual.
 
 ## Calendario de pagos
 

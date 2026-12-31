@@ -8,6 +8,7 @@ export const pageLoaders = {
   '/accounts': () => import('./pages/Accounts'),
   '/calendar': () => import('./pages/Calendar'),
   '/splits': () => import('./pages/Splits'),
+  '/savings': () => import('./pages/Savings'),
 };
 
 export function prefetchPage(path) {

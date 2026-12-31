@@ -17,6 +17,7 @@ const Reminders = lazy(pageLoaders['/reminders']);
 const Accounts = lazy(pageLoaders['/accounts']);
 const Calendar = lazy(pageLoaders['/calendar']);
 const Splits = lazy(pageLoaders['/splits']);
+const Savings = lazy(pageLoaders['/savings']);
 
 function Suspender() {
   return (
@@ -161,6 +162,7 @@ function App() {
               <Route path="/calendar" element={<Calendar />} />
               <Route path="/splits" element={<Splits />} />
               <Route path="/splits/:groupId" element={<Splits />} />
+              <Route path="/savings" element={<Savings />} />
             </Route>
           </Route>
         </Routes>

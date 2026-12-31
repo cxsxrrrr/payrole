@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     'payments',
     'dashboard',
     'splits',
+    'savings',
 ]
 
 MIDDLEWARE = [

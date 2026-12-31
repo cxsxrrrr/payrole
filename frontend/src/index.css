@@ -2008,3 +2008,121 @@ a.lb-btn, a.lb-act, a.lb-quick, a.lb-action, a.lb-tile, .lb-link, .app-mobile-br
   .app-telegram__actions { width: 100%; }
   .app-telegram__actions > .lb-btn { flex: 1 1 auto; }
 }
+
+/* Ahorros: metas y simulador ------------------------------------------------ */
+.savings-totals { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; }
+.savings-totals .stat-card__value small,
+.stat-card__value small { font-size: .62em; font-weight: 500; color: var(--lb-muted); }
+.savings-card { gap: 9px; }
+.savings-card__emoji { font-size: 1.15rem; line-height: 1; display: grid; place-items: center; }
+.savings-card__badges { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.savings-card__desc { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.savings-card__amounts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.savings-card__target { font-size: .82rem; color: var(--lb-muted); font-weight: 500; }
+.savings-card__meter { margin: 2px 0; }
+.savings-card__stats { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; font-size: .8rem; color: var(--lb-muted); }
+.savings-card__stats b { color: var(--lb-ink); font-weight: 600; }
+.savings-card__hint { display: flex; align-items: flex-start; gap: 5px; margin: 0; font-size: .78rem; color: var(--lb-muted); line-height: 1.4; }
+.savings-card__hint svg { flex: none; margin-top: 2px; }
+.savings-card__hint b { color: var(--lb-ink); font-weight: 600; }
+.savings-card__actions { gap: 6px; }
+.savings-card__actions .icon-btn { width: 40px; height: 40px; flex: none; }
+
+.savings-sim { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1050px) {
+  .savings-sim { grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); }
+}
+.savings-sim__head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 4px; }
+.savings-sim__head h2 { margin: 0 0 2px; font-size: 1.05rem; font-weight: 600; }
+.savings-sim__head .app-sub { margin: 0; font-size: .82rem; line-height: 1.45; }
+.savings-sim__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.savings-sim__note { margin: 0; font-size: .78rem; color: var(--lb-muted); line-height: 1.5; }
+.savings-sim__note b { color: var(--lb-ink); }
+.savings-sim__results { display: grid; gap: 14px; min-width: 0; }
+.savings-sim__results .stat-grid { gap: 10px; }
+.savings-sim__results .stat-card { padding: 12px 14px; gap: 4px; }
+.savings-sim__results .stat-card__value { font-size: clamp(1.1rem, 1vw + .7rem, 1.45rem); }
+
+.savings-chart { margin: 0; display: grid; gap: 6px; }
+.savings-chart__legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .76rem; color: var(--lb-muted); }
+.savings-chart__legend span { display: inline-flex; align-items: center; gap: 6px; }
+.savings-chart__dot { width: 14px; height: 4px; border-radius: 3px; display: inline-block; border: 1.5px solid var(--lb-night); }
+.savings-chart__dot--balance { background: var(--lb-mint); }
+.savings-chart__dot--contrib { background: var(--lb-cobalt); }
+.savings-chart__svg { width: 100%; height: auto; display: block; overflow: visible; }
+.savings-chart__stop-top { stop-color: var(--lb-mint); stop-opacity: .55; }
+.savings-chart__stop-bottom { stop-color: var(--lb-mint); stop-opacity: .04; }
+.savings-chart__grid { stroke: var(--lb-edge); stroke-opacity: .14; stroke-width: 1; stroke-dasharray: 3 5; }
+.savings-chart__line { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.savings-chart__line--balance { stroke: var(--lb-mint); stroke-width: 3; }
+.savings-chart__line--contrib { stroke: var(--lb-cobalt); stroke-width: 2; stroke-dasharray: 5 5; }
+.savings-chart__point { fill: var(--lb-lemon); stroke: var(--lb-night); stroke-width: 2; }
+.savings-chart__axis { fill: var(--lb-muted); font-size: 10px; }
+.savings-chart__value { fill: var(--lb-ink); font-size: 11px; font-weight: 600; }
+
+.savings-schedule { display: grid; gap: 8px; min-width: 0; }
+.savings-schedule h3 { margin: 0; font-size: .92rem; font-weight: 600; }
+.savings-table-wrap {
+  max-width: 100%;
+  max-height: 300px;
+  overflow: auto;
+  border: 1.5px solid var(--lb-edge);
+  border-radius: 12px;
+  background: var(--lb-sheet);
+  -webkit-overflow-scrolling: touch;
+}
+.savings-table { width: 100%; border-collapse: collapse; font-size: .82rem; font-variant-numeric: tabular-nums; }
+.savings-table th, .savings-table td { padding: 8px 10px; text-align: right; white-space: nowrap; }
+.savings-table th:first-child, .savings-table td:first-child { text-align: left; }
+.savings-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--lb-sheet);
+  color: var(--lb-muted);
+  font-size: .72rem;
+  font-weight: 600;
+  border-bottom: 1.5px solid var(--lb-edge);
+}
+.savings-table tbody tr + tr td { border-top: 1px solid rgb(0 0 0 / .12); }
+:root[data-lb-theme="dark"] .savings-table tbody tr + tr td { border-top-color: rgb(255 255 255 / .1); }
+
+.savings-emoji-picker { display: flex; flex-wrap: wrap; gap: 6px; }
+.savings-emoji {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  font-size: 1.15rem;
+  line-height: 1;
+  border: 1.5px solid var(--lb-edge);
+  border-radius: 10px;
+  background: var(--lb-sheet);
+  color: var(--lb-ink);
+  cursor: pointer;
+  transition: translate 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+.savings-emoji:hover { translate: -1px -1px; box-shadow: 2px 2px 0 var(--lb-edge); }
+.savings-emoji.is-active { background: var(--lb-lemon); box-shadow: 3px 3px 0 var(--lb-edge); translate: -1px -1px; }
+
+.savings-history { display: grid; gap: 0; }
+.savings-history__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid rgb(0 0 0 / .12);
+}
+.savings-history__row:first-child { border-top: 0; padding-top: 0; }
+:root[data-lb-theme="dark"] .savings-history__row { border-top-color: rgb(255 255 255 / .1); }
+.savings-history__info { display: grid; gap: 2px; min-width: 0; }
+.savings-history__info b { font-size: .92rem; font-variant-numeric: tabular-nums; }
+.savings-history__info small { color: var(--lb-muted); font-size: .78rem; overflow-wrap: anywhere; }
+
+@media (max-width: 699px) {
+  .savings-card__actions .lb-btn { flex: 1 1 auto; }
+  .savings-card__actions .icon-btn { width: 40px; }
+  .savings-sim__results .stat-grid { grid-template-columns: minmax(0, 1fr); }
+  .savings-table th, .savings-table td { padding: 7px 8px; font-size: .78rem; }
+}

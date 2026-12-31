@@ -1,6 +1,9 @@
 from django.contrib import admin
 
-from .models import ExpenseShare, GroupMember, SplitExpense, SplitGroup, SplitSettlement
+from .models import (
+    ExpenseShare, GroupMember, Notification, SplitExpense, SplitGroup,
+    SplitInvitation, SplitSettlement,
+)
 
 
 class GroupMemberInline(admin.TabularInline):
@@ -8,11 +11,17 @@ class GroupMemberInline(admin.TabularInline):
     extra = 1
 
 
+class SplitInvitationInline(admin.TabularInline):
+    model = SplitInvitation
+    extra = 0
+    readonly_fields = ('created_at', 'responded_at')
+
+
 @admin.register(SplitGroup)
 class SplitGroupAdmin(admin.ModelAdmin):
     list_display = ('name', 'user', 'currency', 'created_at')
     search_fields = ('name', 'user__email')
-    inlines = [GroupMemberInline]
+    inlines = [GroupMemberInline, SplitInvitationInline]
 
 
 class ExpenseShareInline(admin.TabularInline):
@@ -32,3 +41,17 @@ class SplitExpenseAdmin(admin.ModelAdmin):
 class SplitSettlementAdmin(admin.ModelAdmin):
     list_display = ('group', 'from_member', 'to_member', 'amount', 'date')
     search_fields = ('group__name',)
+
+
+@admin.register(SplitInvitation)
+class SplitInvitationAdmin(admin.ModelAdmin):
+    list_display = ('group', 'invited_by', 'invited_user', 'status', 'created_at', 'responded_at')
+    list_filter = ('status',)
+    search_fields = ('group__name', 'invited_by__email', 'invited_user__email')
+
+
+@admin.register(Notification)
+class NotificationAdmin(admin.ModelAdmin):
+    list_display = ('user', 'kind', 'title', 'is_read', 'created_at')
+    list_filter = ('kind', 'is_read')
+    search_fields = ('user__email', 'title', 'message')

@@ -32,15 +32,25 @@ class SplitGroup(models.Model):
 
 class GroupMember(models.Model):
     group = models.ForeignKey(SplitGroup, on_delete=models.CASCADE, related_name='members')
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='split_memberships',
+        help_text='Cuenta de Payrole vinculada a este miembro (invitaciones aceptadas o creador)',
+    )
     name = models.CharField(max_length=100)
     email = models.EmailField(blank=True)
-    is_self = models.BooleanField(default=False, help_text='Miembro que representa al dueño de la cuenta')
+    is_self = models.BooleanField(default=False, help_text='Miembro creador original del grupo (compatibilidad)')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['-is_self', 'id']
         constraints = [
             models.UniqueConstraint(fields=['group', 'name'], name='uniq_split_member_name'),
+            models.UniqueConstraint(
+                fields=['group', 'user'],
+                condition=models.Q(user__isnull=False),
+                name='uniq_split_group_member_user',
+            ),
         ]
 
     def __str__(self):
@@ -113,3 +123,70 @@ class SplitSettlement(models.Model):
 
     def __str__(self):
         return f'{self.from_member_id} → {self.to_member_id}: {self.amount}'
+
+
+class SplitInvitation(models.Model):
+    """Invitación para que otra cuenta de Payrole se una a un grupo compartido."""
+
+    STATUS_CHOICES = [
+        ('pending', 'Pendiente'),
+        ('accepted', 'Aceptada'),
+        ('rejected', 'Rechazada'),
+        ('cancelled', 'Cancelada'),
+    ]
+
+    group = models.ForeignKey(SplitGroup, on_delete=models.CASCADE, related_name='invitations')
+    invited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='split_invitations_sent',
+    )
+    invited_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='split_invitations_received',
+    )
+    member = models.ForeignKey(
+        GroupMember, null=True, blank=True, on_delete=models.SET_NULL, related_name='invitations',
+        help_text='Miembro existente (sin cuenta) que se vinculará si la invitación se acepta',
+    )
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='pending')
+    created_at = models.DateTimeField(auto_now_add=True)
+    responded_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['invited_user', 'status'], name='splitinv_user_status_idx'),
+            models.Index(fields=['group', 'status'], name='splitinv_group_status_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['group', 'invited_user'],
+                condition=models.Q(status='pending'),
+                name='uniq_split_pending_invitation',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.invited_user_id} -> {self.group_id} ({self.status})'
+
+
+class Notification(models.Model):
+    """Aviso dentro de la app (invitaciones, respuestas, etc.)."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notifications')
+    kind = models.CharField(max_length=40, default='general')
+    title = models.CharField(max_length=140)
+    message = models.CharField(max_length=400)
+    invitation = models.ForeignKey(
+        SplitInvitation, null=True, blank=True, on_delete=models.CASCADE, related_name='notifications',
+    )
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['user', 'is_read', '-created_at'], name='notif_user_read_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.user_id}: {self.title}'

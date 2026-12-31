@@ -7,7 +7,7 @@ import {
 import { useToast } from '../components/toast-context';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import {
-  ArrowLeftRight, ArrowRight, HandCoins, Pencil, Plus, Receipt, Trash2, UserPlus,
+  ArrowLeftRight, ArrowRight, HandCoins, Mail, Pencil, Plus, Receipt, Trash2, UserPlus, X,
 } from 'lucide-react';
 
 const fmt = (v) => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -391,15 +391,17 @@ function SplitGroups() {
                     >
                       <Pencil size={15} aria-hidden="true" />
                     </button>
-                    <button
-                      type="button"
-                      className="icon-btn icon-btn--danger"
-                      onClick={() => removeGroup(g)}
-                      aria-label={`Eliminar grupo: ${g.name}`}
-                      title="Eliminar"
-                    >
-                      <Trash2 size={15} aria-hidden="true" />
-                    </button>
+                    {g.is_owner !== false && (
+                      <button
+                        type="button"
+                        className="icon-btn icon-btn--danger"
+                        onClick={() => removeGroup(g)}
+                        aria-label={`Eliminar grupo: ${g.name}`}
+                        title="Eliminar"
+                      >
+                        <Trash2 size={15} aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
                 </article>
               );
@@ -841,6 +843,11 @@ function SplitGroupDetail({ groupId }) {
   const [notFound, setNotFound] = useState(false);
   const [expenseModal, setExpenseModal] = useState(null);
   const [settleModal, setSettleModal] = useState(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteError, setInviteError] = useState('');
+  const [inviteSaving, setInviteSaving] = useState(false);
+  const [cancelInviteId, setCancelInviteId] = useState(null);
   const reqRef = useRef(0);
 
   const load = useCallback(
@@ -941,6 +948,41 @@ function SplitGroupDetail({ groupId }) {
     }
   };
 
+  const openInvite = () => {
+    setInviteError('');
+    setInviteOpen(true);
+  };
+
+  const sendInvite = async (event) => {
+    event.preventDefault();
+    setInviteError('');
+    setInviteSaving(true);
+    try {
+      await api.post(`/splits/groups/${groupId}/invite/`, { email: inviteEmail.trim() });
+      notify(`Invitación enviada a ${inviteEmail.trim()}`, 'success');
+      setInviteOpen(false);
+      setInviteEmail('');
+      load();
+    } catch (err) {
+      setInviteError(errorMessage(err));
+    } finally {
+      setInviteSaving(false);
+    }
+  };
+
+  const cancelInvite = async (invitation) => {
+    setCancelInviteId(invitation.id);
+    try {
+      await api.post(`/splits/invitations/${invitation.id}/cancel/`);
+      notify('Invitación cancelada', 'success');
+      load();
+    } catch (err) {
+      notify(errorMessage(err), 'danger');
+    } finally {
+      setCancelInviteId(null);
+    }
+  };
+
   if (loading && !group && !notFound) {
     return <PageLoader text="Cargando grupo…" />;
   }
@@ -966,6 +1008,7 @@ function SplitGroupDetail({ groupId }) {
 
   const summary = group.summary;
   const members = group.members || [];
+  const pendingInvites = group.pending_invitations || [];
   const selfId = members.find((m) => m.is_self)?.id;
   const myBalance = Number(summary.my_balance || 0);
   const balanceToneClass = myBalance > 0.004 ? 'stat-card--mint' : myBalance < -0.004 ? 'stat-card--hot' : '';
@@ -1114,6 +1157,7 @@ function SplitGroupDetail({ groupId }) {
                     <p className="list-row__title split-name-line">
                       <span>{m.name}</span>
                       {m.is_self && <Badge tone="violet">Tú</Badge>}
+                      {m.has_account && !m.is_self && <Badge tone="cobalt">En Payrole</Badge>}
                     </p>
                     {m.email && <p className="list-row__meta">{m.email}</p>}
                   </div>
@@ -1132,6 +1176,40 @@ function SplitGroupDetail({ groupId }) {
               ))}
             </div>
             <MemberAddForm onAdd={addMember} />
+
+            <div className="split-invite-box">
+              <p className="section-label">Invitar a alguien que ya usa Payrole</p>
+              <p className="entity-card__note">
+                Le llegará una notificación dentro de la app para aceptar y compartir este grupo.
+              </p>
+              {pendingInvites.length > 0 && (
+                <div className="list split-invite-list">
+                  {pendingInvites.map((inv) => (
+                    <div key={inv.id} className="list-row">
+                      <span className="tile tile--cobalt" aria-hidden="true"><Mail size={16} /></span>
+                      <div className="list-row__body">
+                        <p className="list-row__title">{inv.name}</p>
+                        {inv.name !== inv.email && <p className="list-row__meta">{inv.email}</p>}
+                      </div>
+                      <Badge tone="amber">Pendiente</Badge>
+                      <button
+                        type="button"
+                        className="icon-btn icon-btn--danger"
+                        onClick={() => cancelInvite(inv)}
+                        disabled={cancelInviteId === inv.id}
+                        aria-label={`Cancelar invitación a ${inv.email}`}
+                        title="Cancelar invitación"
+                      >
+                        <X size={15} aria-hidden="true" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <Button variant="emerald" size="sm" onClick={openInvite}>
+                <UserPlus size={15} aria-hidden="true" /> Invitar por correo
+              </Button>
+            </div>
           </section>
 
           {setCount > 0 && (
@@ -1303,6 +1381,33 @@ function SplitGroupDetail({ groupId }) {
           />
         </Modal>
       )}
+
+      <Modal open={inviteOpen} onClose={() => setInviteOpen(false)} title="Invitar a gastos compartidos">
+        <form onSubmit={sendInvite} className="form-grid">
+          <p className="app-sub" style={{ marginTop: 0 }}>
+            Ingresa el correo de una persona que ya tenga cuenta en Payrole. Le llegará una
+            notificación dentro de la app para aceptar la invitación.
+          </p>
+          <Field label="Correo electrónico" hint="El correo de su cuenta en Payrole">
+            <Input
+              type="email"
+              value={inviteEmail}
+              onChange={(e) => setInviteEmail(e.target.value)}
+              placeholder="nombre@correo.com"
+              required
+              data-autofocus
+              aria-label="Correo de la persona a invitar"
+            />
+          </Field>
+          {inviteError && <p className="form-error" role="alert">{inviteError}</p>}
+          <div className="app-modal__actions">
+            <Button variant="ghost" onClick={() => setInviteOpen(false)}>Cancelar</Button>
+            <Button type="submit" loading={inviteSaving}>
+              <UserPlus size={15} aria-hidden="true" /> Enviar invitación
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

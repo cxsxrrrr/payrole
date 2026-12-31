@@ -183,6 +183,12 @@ variante (`clerkTheme.js`).
 - **Gráficas** (`charts.jsx`): SVG propio sin dependencias; área de flujo
   ingresos/gastos y líneas de tasas BCV/P2P. Colores por variables
   (`--chart-*`), tooltip en papel con sombra cian, leyenda y texto alternativo.
+- **Notificaciones e invitaciones:** campana `.app-bell` en topbar (escritorio) y
+  en `.lb-cluster` (móvil) con contador `.app-bell__badge`; abre un `Modal` con
+  lista `.notif-item` (icono por tipo, mensaje, fecha y acciones Aceptar /
+  Rechazar para invitaciones pendientes, o Abrir grupo si ya fue aceptada). En
+  el detalle de grupo, `.split-invite-box` permite invitar por correo a una
+  cuenta existente, muestra invitaciones pendientes y permite cancelarlas.
 - **Calendario** (`/calendar`): panel `.calendar-shell` de vidrio con reflejos
   cian/amarillo y sombra dura cian; celdas translúcidas, celda de hoy con velo
   amarillo, número de hoy en cápsula y eventos `.cal-event` como chips de vidrio

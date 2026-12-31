@@ -3,15 +3,32 @@ from decimal import Decimal
 from django.db import transaction
 from rest_framework import serializers
 
-from .models import ExpenseShare, GroupMember, SplitExpense, SplitGroup, SplitSettlement
-from .services import compute_shares
+from .models import (
+    ExpenseShare, GroupMember, Notification, SplitExpense, SplitGroup,
+    SplitInvitation, SplitSettlement,
+)
+from .services import compute_shares, member_is_self, user_display_name, user_in_group
 
 
 class GroupMemberSerializer(serializers.ModelSerializer):
+    is_self = serializers.SerializerMethodField()
+    has_account = serializers.SerializerMethodField()
+
     class Meta:
         model = GroupMember
-        fields = ['id', 'name', 'email', 'is_self']
-        read_only_fields = ['id', 'is_self']
+        fields = ['id', 'name', 'email', 'is_self', 'has_account']
+
+    def get_is_self(self, obj):
+        request = self.context.get('request')
+        if not request or not request.user.is_authenticated:
+            return bool(obj.is_self)
+        group = self.context.get('group')
+        if group is None:
+            group = obj.group
+        return member_is_self(obj, group, request.user)
+
+    def get_has_account(self, obj):
+        return bool(obj.user_id)
 
 
 class NewMemberSerializer(serializers.Serializer):
@@ -25,9 +42,46 @@ class NewMemberSerializer(serializers.Serializer):
         return value
 
 
+class InviteUserSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+
+
+class SplitInvitationSerializer(serializers.ModelSerializer):
+    group = serializers.PrimaryKeyRelatedField(read_only=True)
+    group_name = serializers.CharField(source='group.name', read_only=True)
+    currency = serializers.CharField(source='group.currency', read_only=True)
+    invited_by_name = serializers.SerializerMethodField()
+    invited_email = serializers.EmailField(source='invited_user.email', read_only=True)
+    invited_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SplitInvitation
+        fields = [
+            'id', 'group', 'group_name', 'currency', 'status',
+            'invited_by_name', 'invited_email', 'invited_name',
+            'created_at', 'responded_at',
+        ]
+
+    def get_invited_by_name(self, obj):
+        return user_display_name(obj.invited_by)
+
+    def get_invited_name(self, obj):
+        return user_display_name(obj.invited_user)
+
+
+class NotificationSerializer(serializers.ModelSerializer):
+    invitation = SplitInvitationSerializer(read_only=True)
+
+    class Meta:
+        model = Notification
+        fields = ['id', 'kind', 'title', 'message', 'is_read', 'created_at', 'invitation']
+
+
 class SplitGroupSerializer(serializers.ModelSerializer):
-    members = GroupMemberSerializer(many=True, read_only=True)
+    members = serializers.SerializerMethodField()
     my_balance = serializers.SerializerMethodField()
+    is_owner = serializers.SerializerMethodField()
+    pending_invitations = serializers.SerializerMethodField()
     my_name = serializers.CharField(max_length=100, write_only=True, required=False, allow_blank=True)
     new_members = NewMemberSerializer(many=True, write_only=True, required=False)
 
@@ -35,15 +89,42 @@ class SplitGroupSerializer(serializers.ModelSerializer):
         model = SplitGroup
         fields = [
             'id', 'name', 'description', 'currency', 'created_at', 'updated_at',
-            'members', 'my_balance', 'my_name', 'new_members',
+            'members', 'my_balance', 'is_owner', 'pending_invitations',
+            'my_name', 'new_members',
         ]
         read_only_fields = ['id', 'created_at', 'updated_at', 'members', 'my_balance']
+
+    def get_members(self, obj):
+        ctx = {**self.context, 'group': obj}
+        return GroupMemberSerializer(obj.members.all(), many=True, context=ctx).data
 
     def get_my_balance(self, obj):
         balances = self.context.get('my_balances')
         if balances is None:
             return 0.0
         return float((balances.get(obj.id) or {}).get('my_balance', 0))
+
+    def get_is_owner(self, obj):
+        request = self.context.get('request')
+        return bool(request and request.user.is_authenticated and obj.user_id == request.user.id)
+
+    def get_pending_invitations(self, obj):
+        request = self.context.get('request')
+        rows = [
+            inv for inv in obj.invitations.all()
+            if inv.status == 'pending'
+        ]
+        rows.sort(key=lambda inv: inv.created_at, reverse=True)
+        return [
+            {
+                'id': inv.id,
+                'email': inv.invited_user.email,
+                'name': user_display_name(inv.invited_user),
+                'created_at': inv.created_at.isoformat(),
+                'invited_by_me': bool(request and inv.invited_by_id == request.user.id),
+            }
+            for inv in rows
+        ]
 
     def validate_name(self, value):
         value = value.strip()
@@ -81,7 +162,7 @@ class SplitGroupSerializer(serializers.ModelSerializer):
             user = self.context['request'].user
         group = SplitGroup.objects.create(user=user, **validated_data)
         self_name = my_name or (user.first_name or '').strip() or 'Yo'
-        members = [GroupMember(group=group, name=self_name, is_self=True)]
+        members = [GroupMember(group=group, name=self_name, is_self=True, user=user)]
         for item in new_members:
             members.append(GroupMember(
                 group=group,
@@ -138,8 +219,8 @@ class SplitExpenseSerializer(serializers.ModelSerializer):
         group = attrs.get('group') or (self.instance.group if self.instance else None)
         if group is None:
             raise serializers.ValidationError({'group': 'El grupo es obligatorio.'})
-        if request is not None and group.user_id != request.user.id:
-            raise serializers.ValidationError({'group': 'Este grupo no te pertenece.'})
+        if request is not None and not user_in_group(group, request.user):
+            raise serializers.ValidationError({'group': 'No perteneces a este grupo.'})
         if self.instance is not None and 'group' in attrs and attrs['group'].pk != self.instance.group_id:
             raise serializers.ValidationError({'group': 'No se puede cambiar el grupo de un gasto.'})
 
@@ -232,8 +313,8 @@ class SplitSettlementSerializer(serializers.ModelSerializer):
         group = attrs.get('group') or (self.instance.group if self.instance else None)
         if group is None:
             raise serializers.ValidationError({'group': 'El grupo es obligatorio.'})
-        if request is not None and group.user_id != request.user.id:
-            raise serializers.ValidationError({'group': 'Este grupo no te pertenece.'})
+        if request is not None and not user_in_group(group, request.user):
+            raise serializers.ValidationError({'group': 'No perteneces a este grupo.'})
         if self.instance is not None and 'group' in attrs and attrs['group'].pk != self.instance.group_id:
             raise serializers.ValidationError({'group': 'No se puede cambiar el grupo de un pago.'})
         from_member = attrs.get('from_member') or (self.instance.from_member if self.instance else None)

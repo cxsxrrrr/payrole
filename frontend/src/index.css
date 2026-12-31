@@ -1385,3 +1385,82 @@ a.lb-btn, a.lb-act, a.lb-quick, a.lb-action, a.lb-tile, .lb-link, .app-mobile-br
 
 /* El botón de acción del hero no deja ver las franjas detrás */
 .lb-shell .lb-hero .lb-act { background-color: rgb(var(--lb-glass-rgb) / .97); }
+
+/* ==========================================================================
+   Notificaciones e invitaciones a gastos compartidos
+   ========================================================================== */
+.app-bell {
+  position: relative;
+}
+.lb-topbar__actions .app-bell { border-color: transparent; }
+.lb-topbar__actions .app-bell:hover { border-color: var(--lb-edge); }
+.app-bell__badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--lb-pink);
+  color: #000;
+  border: 1.5px solid var(--lb-night);
+  font-size: .66rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.lb-cluster > button.app-bell { position: relative; }
+.lb-cluster .app-bell__badge { top: 0; right: 0; }
+
+.notif-list { display: grid; gap: 10px; }
+.notif-item {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--lb-sheet);
+  border: 1.5px solid var(--lb-edge);
+  border-radius: 16px;
+}
+.notif-item--unread { box-shadow: inset 3px 0 0 var(--lb-lemon); }
+.notif-item__head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.notif-item__head .tile { width: 34px; height: 34px; border-radius: 11px; flex: none; }
+.notif-item__content { min-width: 0; display: grid; gap: 2px; }
+.notif-item__title { margin: 0; font-size: .9rem; font-weight: 600; line-height: 1.3; }
+.notif-item__msg { margin: 0; font-size: .84rem; color: var(--lb-muted); line-height: 1.4; overflow-wrap: anywhere; }
+.notif-item__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.notif-item__time { font-size: .74rem; color: var(--lb-muted); }
+.notif-item__actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.notif-item__actions a.lb-btn { text-decoration: none; }
+.notif-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--lb-muted);
+  font-size: .9rem;
+}
+.notif-empty .tile { width: 48px; height: 48px; border-radius: 16px; }
+
+.split-invite-box {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--lb-edge);
+}
+.split-invite-box .entity-card__note { white-space: normal; }
+.split-invite-list { margin: 2px 0 4px; }
+.split-invite-list .list-row { padding: 8px 0; }
+.split-invite-list .list-row .tile { width: 34px; height: 34px; border-radius: 11px; }
+.split-invite-box > .lb-btn { justify-self: start; }
+@media (max-width: 699px) {
+  .split-invite-box > .lb-btn { width: 100%; }
+  .notif-item__actions { width: 100%; }
+  .notif-item__actions .lb-btn { flex: 1 1 auto; }
+  .lb-cluster .app-bell__badge { top: -1px; right: -1px; }
+}

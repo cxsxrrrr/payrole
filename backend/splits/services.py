@@ -1,6 +1,6 @@
 from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 
-from django.db.models import Count, DecimalField, Sum
+from django.db.models import Count, DecimalField, Q, Sum
 from django.db.models.functions import Coalesce
 
 from .models import ExpenseShare, GroupMember, SplitExpense, SplitGroup, SplitSettlement
@@ -159,8 +159,81 @@ def settlement_suggestions(members, balances):
     return suggestions
 
 
-def group_summary(group):
-    """Saldos, sugerencias y estadísticas de un grupo con consultas agregadas (sin N+1)."""
+# ─────────────────────────── Membresía y usuarios ───────────────────────────
+
+def user_in_group(group, user):
+    """True si `user` es el creador o un miembro vinculado del grupo."""
+    if not user or not getattr(user, 'is_authenticated', False):
+        return False
+    if group.user_id == user.id:
+        return True
+    if not group.pk:
+        return False
+    return GroupMember.objects.filter(group_id=group.pk, user_id=user.id).exists()
+
+
+def member_is_self(member, group, user):
+    """El miembro representa al usuario `user` (cuenta vinculada o dueño legado)."""
+    if user is not None:
+        if member.user_id is not None:
+            return member.user_id == user.id
+        return bool(member.is_self and group.user_id == user.id)
+    return bool(member.is_self)
+
+
+def resolve_self_member(group, user):
+    """Miembro que representa a `user` dentro del grupo."""
+    members = list(group.members.all())
+    if user is not None:
+        for member in members:
+            if member.user_id == user.id:
+                return member
+        if group.user_id == user.id:
+            for member in members:
+                if member.is_self and member.user_id is None:
+                    return member
+        return None
+    return next((m for m in members if m.is_self), None)
+
+
+def visible_groups(user):
+    """Grupos que el usuario puede ver: los que creó y aquellos donde es miembro aceptado."""
+    return SplitGroup.objects.filter(Q(user=user) | Q(members__user=user)).distinct()
+
+
+def user_display_name(user):
+    if user is None:
+        return 'Alguien'
+    full = (user.get_full_name() or '').strip()
+    if full:
+        return full
+    if (user.first_name or '').strip():
+        return user.first_name.strip()
+    if user.email:
+        return user.email
+    return user.username or 'Usuario'
+
+
+def member_name_for_user(user, group):
+    """Nombre legible y único dentro del grupo para un miembro vinculado a una cuenta."""
+    base = (user.first_name or '').strip()
+    if not base and user.email:
+        base = user.email.split('@', 1)[0]
+    if not base:
+        base = user.username or 'Usuario'
+    base = base[:100]
+    name = base
+    counter = 2
+    while GroupMember.objects.filter(group=group, name__iexact=name).exists():
+        suffix = f' ({counter})'
+        name = base[: 100 - len(suffix)] + suffix
+        counter += 1
+    return name
+
+
+def group_summary(group, user=None):
+    """Saldos, sugerencias y estadísticas de un grupo con consultas agregadas (sin N+1).
+    `user` permite calcular "mi" balance desde la perspectiva de cualquier miembro."""
     members = list(group.members.all())
     share_rows = list(
         ExpenseShare.objects.filter(expense__group=group)
@@ -187,7 +260,7 @@ def group_summary(group):
     )
     settlements_count = SplitSettlement.objects.filter(group=group).count()
 
-    self_member = next((m for m in members if m.is_self), None)
+    self_member = resolve_self_member(group, user)
     self_id = self_member.id if self_member else None
     suggestions = settlement_suggestions(members, balances)
 
@@ -204,7 +277,8 @@ def group_summary(group):
                 'id': m.id,
                 'name': m.name,
                 'email': m.email,
-                'is_self': m.is_self,
+                'is_self': member_is_self(m, group, user),
+                'has_account': bool(m.user_id),
                 'balance': _money(balances.get(m.id, ZERO)),
             }
             for m in members
@@ -223,25 +297,38 @@ def group_summary(group):
 
 
 def self_balances_by_group(user):
-    """{'group_id': {'my_paid', 'my_share', 'my_balance'}} en 4 consultas agregadas."""
+    """{'group_id': {'my_paid', 'my_share', 'my_balance'}} en 4 consultas agregadas.
+    Considera tanto grupos propios como grupos compartidos donde el usuario es miembro."""
+    groups_qs = visible_groups(user)
+    own_member = lambda prefix: (  # noqa: E731
+        Q(**{f'{prefix}__user': user})
+        | Q(**{f'{prefix}__is_self': True, f'{prefix}__user__isnull': True, 'group__user': user})
+    )
     paid = {
         row['group_id']: row['total']
-        for row in SplitExpense.objects.filter(group__user=user, paid_by__is_self=True)
+        for row in SplitExpense.objects.filter(group__in=groups_qs)
+        .filter(own_member('paid_by'))
         .values('group_id').annotate(total=Sum('amount'))
     }
     shares = {
         row['expense__group_id']: row['total']
-        for row in ExpenseShare.objects.filter(expense__group__user=user, member__is_self=True)
+        for row in ExpenseShare.objects.filter(expense__group__in=groups_qs)
+        .filter(
+            Q(member__user=user)
+            | Q(member__is_self=True, member__user__isnull=True, expense__group__user=user)
+        )
         .values('expense__group_id').annotate(total=Sum('amount'))
     }
     sent = {
         row['group_id']: row['total']
-        for row in SplitSettlement.objects.filter(group__user=user, from_member__is_self=True)
+        for row in SplitSettlement.objects.filter(group__in=groups_qs)
+        .filter(own_member('from_member'))
         .values('group_id').annotate(total=Sum('amount'))
     }
     received = {
         row['group_id']: row['total']
-        for row in SplitSettlement.objects.filter(group__user=user, to_member__is_self=True)
+        for row in SplitSettlement.objects.filter(group__in=groups_qs)
+        .filter(own_member('to_member'))
         .values('group_id').annotate(total=Sum('amount'))
     }
     ids = set(paid) | set(shares) | set(sent) | set(received)
@@ -256,20 +343,21 @@ def self_balances_by_group(user):
 
 
 def global_summary(user):
-    """Resumen global de todos los grupos del usuario (constante en consultas)."""
+    """Resumen global de todos los grupos visibles para el usuario (constante en consultas)."""
     groups = list(
-        SplitGroup.objects.filter(user=user).order_by('-updated_at', '-id')
-        .only('id', 'name', 'description', 'currency', 'updated_at')
+        visible_groups(user).order_by('-updated_at', '-id')
+        .only('id', 'name', 'description', 'currency', 'updated_at', 'user_id')
     )
+    group_ids = [g.id for g in groups]
     balances_map = self_balances_by_group(user)
     member_counts = {
         row['group_id']: row['count']
-        for row in GroupMember.objects.filter(group__user=user)
+        for row in GroupMember.objects.filter(group_id__in=group_ids)
         .values('group_id').annotate(count=Count('id'))
     }
     expense_stats = {
         row['group_id']: row
-        for row in SplitExpense.objects.filter(group__user=user)
+        for row in SplitExpense.objects.filter(group_id__in=group_ids)
         .values('group_id').annotate(total=Sum('amount'), count=Count('id'))
     }
 
@@ -292,6 +380,7 @@ def global_summary(user):
             'expenses_count': stats.get('count', 0),
             'total_spent': _money(stats.get('total')),
             'my_balance': _money(bal),
+            'is_owner': group.user_id == user.id,
         })
 
     return {

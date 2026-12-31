@@ -4,6 +4,7 @@ import { useClerk, useUser } from '@clerk/react';
 import { clearApiCache } from '../api/axios';
 import { prefetchAllPages, prefetchPage } from '../routes';
 import ThemeToggle from './ThemeToggle';
+import NotificationsButton from './NotificationsButton';
 import useMediaQuery from '../hooks/useMediaQuery';
 import {
   LayoutDashboard, ArrowRightLeft, Wallet, CreditCard, Bell, Repeat, Landmark, LogOut,
@@ -238,6 +239,7 @@ export default function Layout() {
             <header className="lb-topbar">
               <p className="lb-topbar__title">{title}</p>
               <div className="lb-topbar__actions">
+                <NotificationsButton variant="topbar" />
                 <button
                   type="button"
                   className="lb-icon lb-topbar__privacy"
@@ -291,6 +293,7 @@ export default function Layout() {
                 </span>
               </Link>
               <div className="lb-cluster lb-glass">
+                <NotificationsButton variant="cluster" />
                 <button
                   type="button"
                   onClick={() => setHideAmounts((v) => !v)}

@@ -94,7 +94,7 @@ cd frontend && npm run build        # verificación de compilación
 | Cambios | Control diario (12:00 Caracas): BCV dólar, BCV euro y Binance P2P USDT→Bs (venta). Captura sugerida (scrap BCV + P2P con filtro de anuncios), mediana P2P, gráfico 30 días e histórico con variaciones |
 | Pagos | Métodos de pago (tarjeta/PayPal) + pagos centralizados con procesamiento simulado |
 | Recordatorios | Auto-generados por servicios activos + CRUD + dismiss/snooze + envío por email |
-| Gastos compartidos | Grupos con miembros, gastos repartidos en partes iguales / montos exactos / porcentajes / partes, saldos por miembro, sugerencias de liquidación y pagos entre miembros (API `/api/splits/…`) |
+| Gastos compartidos | Grupos con miembros, gastos repartidos en partes iguales / montos exactos / porcentajes / partes, saldos por miembro, sugerencias de liquidación, pagos entre miembros e **invitaciones a otras cuentas de Payrole** por correo: el invitado recibe una notificación en la campana y puede aceptar o rechazar; al aceptar se vincula como miembro y comparte el grupo (API `/api/splits/…` y `/api/splits/notifications/…`) |
 | Dashboard | Hero con balance total / flujo neto, balance histórico, balances por moneda, flujo mensual (6 meses), próximos vencimientos con botón "Pagar", movimientos recientes y accesos rápidos |
 
 ## Recordatorios por email (Resend)

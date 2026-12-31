@@ -316,3 +316,266 @@ class SplitApiTests(APITestCase):
             res = self.client.get(reverse('split-group-list'), format='json')
         self.assertEqual(res.status_code, 200)
         self.assertLessEqual(len(queries), 8, [q['sql'] for q in queries])
+
+
+class SplitInvitationTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username='owner', email='owner@test.com', password='S3gura#123', first_name='Ana',
+        )
+        self.guest = User.objects.create_user(
+            username='guest', email='guest@test.com', password='S3gura#123', first_name='Luis',
+        )
+        self.stranger = User.objects.create_user(
+            username='stranger', email='stranger@test.com', password='S3gura#123', first_name='Eva',
+        )
+        self.owner_client = self.client_class()
+        self.owner_client.force_authenticate(user=self.owner)
+        self.guest_client = self.client_class()
+        self.guest_client.force_authenticate(user=self.guest)
+        self.stranger_client = self.client_class()
+        self.stranger_client.force_authenticate(user=self.stranger)
+        res = self.owner_client.post(reverse('split-group-list'), {
+            'name': 'Viaje',
+            'description': 'Playa',
+            'currency': 'USD',
+            'my_name': 'Ana',
+            'new_members': [{'name': 'Luis', 'email': 'guest@test.com'}],
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.group_id = res.data['id']
+        self.me = next(m for m in res.data['members'] if m['name'] == 'Ana')
+        self.placeholder = next(m for m in res.data['members'] if m['name'] == 'Luis')
+        self.assertTrue(self.me['is_self'])
+        self.assertTrue(self.me['has_account'])
+        self.assertFalse(self.placeholder['has_account'])
+
+    def invite(self, email='guest@test.com', client=None):
+        return (client or self.owner_client).post(
+            f'/api/splits/groups/{self.group_id}/invite/', {'email': email}, format='json',
+        )
+
+    def accept(self, invitation_id, client=None):
+        return (client or self.guest_client).post(
+            reverse('split-invitation-accept', args=[invitation_id]), format='json',
+        )
+
+    def test_invite_validation_and_notification_creation(self):
+        self.assertEqual(self.invite('nadie@test.com').status_code, 400)
+        self.assertEqual(self.invite('owner@test.com').status_code, 400)
+
+        res = self.invite()
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data['status'], 'pending')
+        self.assertEqual(res.data['group'], self.group_id)
+        self.assertEqual(res.data['invited_email'], 'guest@test.com')
+        inv_id = res.data['id']
+
+        dup = self.invite()
+        self.assertEqual(dup.status_code, 400)
+
+        # El dueño ve la invitación pendiente y no puede invitar a un miembro ya vinculado
+        detail = self.owner_client.get(reverse('split-group-detail', args=[self.group_id]), format='json')
+        self.assertEqual(len(detail.data['pending_invitations']), 1)
+        self.assertEqual(detail.data['pending_invitations'][0]['email'], 'guest@test.com')
+
+        notifs = self.guest_client.get(reverse('notification-list'), format='json')
+        self.assertEqual(notifs.status_code, 200)
+        self.assertEqual(len(notifs.data), 1)
+        n = notifs.data[0]
+        self.assertEqual(n['kind'], 'split_invitation')
+        self.assertFalse(n['is_read'])
+        self.assertEqual(n['invitation']['id'], inv_id)
+        self.assertEqual(n['invitation']['status'], 'pending')
+        self.assertEqual(n['invitation']['group'], self.group_id)
+        self.assertEqual(n['invitation']['group_name'], 'Viaje')
+        self.assertEqual(n['invitation']['invited_by_name'], 'Ana')
+        self.assertIn('Ana', n['message'])
+        self.assertIn('Viaje', n['message'])
+
+        # El invitado aún no ve el grupo antes de aceptar
+        groups = self.guest_client.get(reverse('split-group-list'), format='json')
+        self.assertEqual(groups.data['count'], 0)
+        self.assertEqual(
+            self.guest_client.get(reverse('split-group-detail', args=[self.group_id])).status_code, 404,
+        )
+
+    def test_accept_links_placeholder_and_notifies_inviter(self):
+        inv_id = self.invite().data['id']
+        res = self.accept(inv_id)
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data['group_id'], self.group_id)
+        self.assertEqual(res.data['invitation']['status'], 'accepted')
+
+        # El invitado ahora ve el grupo y conserva el miembro placeholder vinculado
+        groups = self.guest_client.get(reverse('split-group-list'), format='json')
+        self.assertEqual(groups.data['count'], 1)
+        detail = self.guest_client.get(reverse('split-group-detail', args=[self.group_id]), format='json')
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(len(detail.data['members']), 2)
+        linked = next(m for m in detail.data['members'] if m['id'] == self.placeholder['id'])
+        self.assertTrue(linked['is_self'])
+        self.assertTrue(linked['has_account'])
+        self.assertEqual(detail.data['summary']['members'][1]['is_self'], True)
+        self.assertFalse(detail.data['summary']['members'][0]['is_self'])
+        self.assertEqual(detail.data['summary']['my_balance'], 0.0)
+
+        # El dueño ve al miembro vinculado y la notificación de aceptación
+        owner_notifs = self.owner_client.get(reverse('notification-list'), format='json').data
+        self.assertEqual(len(owner_notifs), 1)
+        self.assertEqual(owner_notifs[0]['kind'], 'split_invitation_accepted')
+        self.assertIn('Luis', owner_notifs[0]['message'])
+        self.assertEqual(owner_notifs[0]['invitation']['status'], 'accepted')
+
+        # Su notificación de invitación queda leída
+        guest_notifs = self.guest_client.get(reverse('notification-list'), format='json').data
+        self.assertTrue(guest_notifs[0]['is_read'])
+        # Aceptar dos veces falla; un extraño no puede aceptar
+        self.assertEqual(self.accept(inv_id).status_code, 400)
+        self.assertEqual(self.accept(inv_id, client=self.stranger_client).status_code, 404)
+
+        # El dueño no puede invitar a alguien que ya es miembro
+        self.assertEqual(self.invite('guest@test.com').status_code, 400)
+
+    def test_shared_expenses_balances_and_permissions(self):
+        inv_id = self.invite().data['id']
+        self.accept(inv_id)
+        detail = self.owner_client.get(reverse('split-group-detail', args=[self.group_id]), format='json').data
+        linked = next(m for m in detail['members'] if m['id'] == self.placeholder['id'])
+        self.assertTrue(linked['has_account'])
+
+        res = self.owner_client.post(reverse('split-expense-list'), {
+            'group': self.group_id,
+            'description': 'Cena',
+            'amount': '100.00',
+            'paid_by': self.me['id'],
+            'split_method': 'equal',
+            'splits': [{'member': self.me['id']}, {'member': linked['id']}],
+            'date': timezone.now().isoformat(),
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+
+        # Cada usuario ve su propio balance
+        owner_summary = self.owner_client.get(reverse('split-group-detail', args=[self.group_id]), format='json').data['summary']
+        guest_summary = self.guest_client.get(reverse('split-group-detail', args=[self.group_id]), format='json').data['summary']
+        self.assertEqual(owner_summary['my_balance'], 50.0)
+        self.assertEqual(guest_summary['my_balance'], -50.0)
+        self.assertEqual(guest_summary['my_paid'], 0.0)
+        self.assertEqual(guest_summary['my_share'], 50.0)
+
+        owner_global = self.owner_client.get(reverse('split-group-summary'), format='json').data
+        guest_global = self.guest_client.get(reverse('split-group-summary'), format='json').data
+        self.assertEqual(owner_global['totals_by_currency'][0]['owed_to_me'], 50.0)
+        self.assertEqual(guest_global['totals_by_currency'][0]['i_owe'], 50.0)
+        self.assertEqual(guest_global['groups_count'], 1)
+        self.assertEqual(guest_global['groups'][0]['id'], self.group_id)
+        self.assertFalse(guest_global['groups'][0]['is_owner'])
+
+        # El invitado puede registrar pagos y gastos en el grupo compartido
+        settle = self.guest_client.post(reverse('split-settlement-list'), {
+            'group': self.group_id, 'from_member': linked['id'], 'to_member': self.me['id'],
+            'amount': '20.00', 'date': timezone.now().isoformat(),
+        }, format='json')
+        self.assertEqual(settle.status_code, 201, settle.data)
+        guest_summary2 = self.guest_client.get(reverse('split-group-detail', args=[self.group_id]), format='json').data['summary']
+        self.assertEqual(guest_summary2['my_balance'], -30.0)
+
+        # Un extraño no ve nada ni puede escribir
+        self.assertEqual(
+            self.stranger_client.get(reverse('split-group-detail', args=[self.group_id])).status_code, 404,
+        )
+        self.assertEqual(self.stranger_client.get(reverse('split-expense-list'), {'group': self.group_id}).data['count'], 0)
+        self.assertEqual(
+            self.stranger_client.post(reverse('split-settlement-list'), {
+                'group': self.group_id, 'from_member': linked['id'], 'to_member': self.me['id'], 'amount': '5.00',
+            }, format='json').status_code, 400,
+        )
+        # El invitado no puede eliminar el grupo (solo su creador)
+        self.assertEqual(
+            self.guest_client.delete(reverse('split-group-detail', args=[self.group_id])).status_code, 403,
+        )
+
+    def test_reject_cancel_and_reinvite(self):
+        inv_id = self.invite().data['id']
+        res = self.guest_client.post(reverse('split-invitation-reject', args=[inv_id]), format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data['invitation']['status'], 'rejected')
+        owner_notifs = self.owner_client.get(reverse('notification-list'), format='json').data
+        self.assertEqual(owner_notifs[0]['kind'], 'split_invitation_rejected')
+        # Sigue sin ver el grupo y el placeholder sigue sin cuenta vinculada
+        self.assertEqual(self.guest_client.get(reverse('split-group-list'), format='json').data['count'], 0)
+        detail = self.owner_client.get(reverse('split-group-detail', args=[self.group_id]), format='json').data
+        linked = next(m for m in detail['members'] if m['id'] == self.placeholder['id'])
+        self.assertFalse(linked['has_account'])
+
+        # Se puede volver a invitar tras un rechazo y luego cancelar
+        inv2 = self.invite()
+        self.assertEqual(inv2.status_code, 201, inv2.data)
+        inv2_id = inv2.data['id']
+        cancel = self.owner_client.post(reverse('split-invitation-cancel', args=[inv2_id]), format='json')
+        self.assertEqual(cancel.status_code, 200, cancel.data)
+        self.assertEqual(cancel.data['invitation']['status'], 'cancelled')
+        self.assertEqual(self.accept(inv2_id).status_code, 400)
+        self.assertEqual(self.guest_client.get(reverse('split-group-list'), format='json').data['count'], 0)
+        # Otro miembro del grupo también puede cancelar una invitación pendiente
+        group = SplitGroup.objects.create(user=self.owner, name='Otro', currency='USD')
+        GroupMember.objects.create(group=group, user=self.owner, name='Ana')
+        GroupMember.objects.create(group=group, name='Luis', email='guest@test.com')
+        self.group_id = group.id
+        inv3 = self.invite()
+        self.assertEqual(inv3.status_code, 201)
+        # el usuario invitado no puede cancelar su propia invitación (solo aceptar/rechazar)
+        self.assertEqual(
+            self.guest_client.post(reverse('split-invitation-cancel', args=[inv3.data['id']]), format='json').status_code, 404,
+        )
+
+    def test_accept_creates_member_with_unique_name_and_marks_read(self):
+        res = self.owner_client.post(reverse('split-group-list'), {
+            'name': 'Oficina', 'currency': 'USD', 'my_name': 'Ana',
+            'new_members': [{'name': 'Luis'}],
+        }, format='json')
+        self.group_id = res.data['id']
+        inv_id = self.invite().data['id']
+        # marcar todas como leídas
+        mark = self.guest_client.post(reverse('notification-read-all'), {}, format='json')
+        self.assertEqual(mark.status_code, 200)
+        self.assertEqual(mark.data['updated'], 1)
+        self.assertTrue(self.guest_client.get(reverse('notification-list'), format='json').data[0]['is_read'])
+
+        acc = self.accept(inv_id)
+        self.assertEqual(acc.status_code, 200, acc.data)
+        detail = self.guest_client.get(reverse('split-group-detail', args=[self.group_id]), format='json').data
+        names = [m['name'] for m in detail['members']]
+        self.assertEqual(len(names), 3)
+        self.assertIn('Luis (2)', names)
+        self.assertIn('Ana', names)
+        self.assertIn('Luis', names)
+        self_member = next(m for m in detail['members'] if m['is_self'])
+        self.assertEqual(self_member['name'], 'Luis (2)')
+
+    def test_member_can_invite_and_remove_restrictions(self):
+        # Un miembro aceptado puede invitar a otra cuenta al grupo
+        inv_id = self.invite().data['id']
+        self.accept(inv_id)
+        res = self.guest_client.post(
+            f'/api/splits/groups/{self.group_id}/invite/', {'email': 'stranger@test.com'}, format='json',
+        )
+        self.assertEqual(res.status_code, 201, res.data)
+        # El extraño acepta y ya es miembro
+        acc = self.stranger_client.post(reverse('split-invitation-accept', args=[res.data['id']]), format='json')
+        self.assertEqual(acc.status_code, 200, acc.data)
+        detail = self.stranger_client.get(reverse('split-group-detail', args=[self.group_id]), format='json').data
+        self.assertEqual(len(detail['members']), 3)
+        # El invitado no puede quitarse a sí mismo; el creador no puede quitarse
+        my_member = next(m for m in detail['members'] if m['is_self'])
+        self.assertEqual(
+            self.stranger_client.delete(f'/api/splits/groups/{self.group_id}/members/{my_member["id"]}/').status_code, 400,
+        )
+        self.assertEqual(
+            self.owner_client.delete(f'/api/splits/groups/{self.group_id}/members/{self.me["id"]}/').status_code, 400,
+        )
+        # El creador puede quitar a un miembro vinculado sin actividad
+        self.assertEqual(
+            self.owner_client.delete(f'/api/splits/groups/{self.group_id}/members/{my_member["id"]}/').status_code, 204,
+        )
+        self.assertEqual(self.stranger_client.get(reverse('split-group-list'), format='json').data['count'], 0)

@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
-import api, { errorMessage, getCached, isCanceled } from '../api/axios';
-import { Badge, Button, EmptyState, Field, Input, Modal, PanelLoader, Select, Textarea, Pager } from '../components/ui';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import api, { errorMessage, getAllCached, getCached, isCanceled } from '../api/axios';
+import { Badge, Button, EmptyState, Field, Input, Modal, PanelLoader, Select, Textarea, Pager, Segmented } from '../components/ui';
 import { useToast } from '../components/toast-context';
+import useAutoRefresh from '../hooks/useAutoRefresh';
 import useDebouncedValue from '../hooks/useDebouncedValue';
 import { ArrowRightLeft, Plus, Search, Trash2, Pencil, Coins } from 'lucide-react';
 
@@ -27,7 +29,9 @@ export default function Transactions() {
   const notify = useToast();
   const [list, setList] = useState([]);
   const [accounts, setAccounts] = useState([]);
+  const [accountsLoaded, setAccountsLoaded] = useState(false);
   const [categories, setCategories] = useState([]);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState('');
   const [search, setSearch] = useState('');
@@ -43,18 +47,21 @@ export default function Transactions() {
   const [paySaving, setPaySaving] = useState(false);
   const [payError, setPayError] = useState('');
 
+  const forceNextRef = useRef(false);
   const reload = () => setReloadKey((k) => k + 1);
   const debouncedSearch = useDebouncedValue(search, 300);
 
   useEffect(() => {
     const controller = new AbortController();
+    const force = forceNextRef.current;
+    forceNextRef.current = false;
     getCached(
       '/transactions/transactions/',
       {
         params: { page, transaction_type: typeFilter || undefined, search: debouncedSearch || undefined },
         signal: controller.signal,
       },
-      { ttl: 10000 }
+      { ttl: 10000, force }
     )
       .then((r) => {
         setList(r.data.results || r.data);
@@ -70,13 +77,40 @@ export default function Transactions() {
   }, [page, typeFilter, debouncedSearch, reloadKey, notify]);
 
   useEffect(() => {
-    getCached('/accounts/accounts/', {}, { ttl: 60000 })
-      .then((r) => setAccounts(r.data.results || r.data))
+    let active = true;
+    getAllCached('/accounts/accounts/', {}, { ttl: 60000 })
+      .then((rows) => { if (active) setAccounts(rows); })
+      .catch(() => {})
+      .finally(() => { if (active) setAccountsLoaded(true); });
+    getAllCached('/transactions/categories/', {}, { ttl: 60000 })
+      .then((rows) => { if (active) setCategories(rows); })
       .catch(() => {});
-    getCached('/transactions/categories/', {}, { ttl: 60000 })
-      .then((r) => setCategories(r.data.results || r.data))
-      .catch(() => {});
+    return () => { active = false; };
   }, []);
+
+  // Accesos directos del dashboard/topbar: /transactions?nuevo=gasto|ingreso
+  useEffect(() => {
+    const nuevo = searchParams.get('nuevo');
+    if (!nuevo || !accountsLoaded) return;
+    const type = nuevo === 'ingreso' || nuevo === 'income' ? 'income' : 'expense';
+    setForm({
+      ...emptyForm,
+      transaction_type: type,
+      account: accounts[0]?.id || '',
+      date: new Date().toISOString().slice(0, 16),
+    });
+    setError('');
+    setModal('create');
+    const next = new URLSearchParams(searchParams);
+    next.delete('nuevo');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, accountsLoaded, accounts, setSearchParams]);
+
+  // Revalidación silenciosa en segundo plano
+  useAutoRefresh(() => {
+    forceNextRef.current = true;
+    setReloadKey((k) => k + 1);
+  }, 45000);
 
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
   const hasFilters = Boolean(search || typeFilter);
@@ -156,13 +190,13 @@ export default function Transactions() {
   };
 
   return (
-    <div className="page animate-fade-up">
-      <header className="page-head">
+    <div className="app-page animate-fade-up">
+      <header className="app-page-head">
         <div>
           <h1>Transacciones</h1>
-          <p className="page-sub">{count} movimientos registrados</p>
+          <p className="app-sub">{count} movimientos registrados</p>
         </div>
-        <div className="page-actions">
+        <div className="app-actions">
           <Button variant="emerald" onClick={() => openCreate('income')}>
             <ArrowRightLeft size={16} aria-hidden="true" /> Ingreso
           </Button>
@@ -172,8 +206,8 @@ export default function Transactions() {
         </div>
       </header>
 
-      <div className="toolbar">
-        <div className="search-box" aria-busy={isDebouncing}>
+      <div className="app-toolbar">
+        <div className="app-search" aria-busy={isDebouncing}>
           <Search size={16} aria-hidden="true" />
           <Input
             type="search"
@@ -181,23 +215,19 @@ export default function Transactions() {
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             placeholder="Buscar por descripción…"
             aria-label="Buscar transacciones por descripción"
-            className="nb-input--icon"
           />
-          {isDebouncing && <span className="spinner search-spinner" aria-hidden="true" />}
+          {isDebouncing && <span className="lb-spinner app-search__spinner" aria-hidden="true" />}
         </div>
-        <div className="segmented" role="group" aria-label="Filtrar por tipo de movimiento">
-          {[['', 'Todas'], ['income', 'Ingresos'], ['expense', 'Gastos']].map(([v, label]) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => { setLoading(true); setTypeFilter(v); setPage(1); }}
-              aria-pressed={typeFilter === v}
-              className="seg-btn"
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          ariaLabel="Filtrar por tipo de movimiento"
+          value={typeFilter}
+          onChange={(v) => { setLoading(true); setTypeFilter(v); setPage(1); }}
+          options={[
+            { value: '', label: 'Todas' },
+            { value: 'income', label: 'Ingresos' },
+            { value: 'expense', label: 'Gastos' },
+          ]}
+        />
       </div>
 
       <div className="panel">
@@ -366,7 +396,7 @@ export default function Transactions() {
             </Field>
           </div>
           {error && <p className="form-error" role="alert">{error}</p>}
-          <div className="modal__actions">
+          <div className="app-modal__actions">
             <Button variant="ghost" onClick={() => setModal(null)}>Cancelar</Button>
             <Button type="submit" loading={saving}>{form.id ? 'Guardar' : 'Crear'}</Button>
           </div>
@@ -408,7 +438,7 @@ export default function Transactions() {
             />
           </Field>
           {payError && <p className="form-error" role="alert">{payError}</p>}
-          <div className="modal__actions">
+          <div className="app-modal__actions">
             <Button variant="ghost" onClick={() => setPayTx(null)}>Cancelar</Button>
             <Button type="submit" loading={paySaving}>
               <Coins size={15} aria-hidden="true" /> Registrar abono

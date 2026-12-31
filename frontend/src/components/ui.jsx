@@ -2,6 +2,20 @@ import { useId, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
+const BTN_VARIANTS = {
+  primary: 'lb-btn--cobalt',
+  emerald: 'lb-btn--mint',
+  mint: 'lb-btn--mint',
+  ghost: '',
+  white: '',
+  dark: 'lb-btn--lemon',
+  lemon: 'lb-btn--lemon',
+  accent: 'lb-btn--lemon',
+  danger: 'lb-btn--pink',
+  pink: 'lb-btn--pink',
+};
+const BTN_SIZES = { sm: 'lb-btn--sm', md: '', lg: 'lb-btn--lg' };
+
 export function Button({
   children,
   variant = 'primary',
@@ -12,37 +26,41 @@ export function Button({
   type = 'button',
   ...props
 }) {
-  const variants = {
-    primary: '',
-    emerald: 'nb-btn--mint',
-    ghost: 'nb-btn--white',
-    white: 'nb-btn--white',
-    dark: 'nb-btn--dark',
-    accent: 'nb-btn--accent',
-    danger: 'nb-btn--danger',
-  };
-  const sizes = {
-    sm: 'nb-btn--sm',
-    md: '',
-    lg: 'nb-btn--lg',
-  };
   return (
     <button
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={`nb-btn ${variants[variant] ?? ''} ${sizes[size] ?? ''} ${className}`}
+      className={`lb-btn ${BTN_VARIANTS[variant] ?? ''} ${BTN_SIZES[size] ?? ''} app-btn ${className}`.trim()}
       {...props}
     >
-      {loading && <span className="spinner" aria-hidden="true" />}
-      {children}
+      <span className="lb-btn__label">
+        {loading && <span className="lb-spinner app-btn__spinner" aria-hidden="true" />}
+        {children}
+      </span>
     </button>
   );
 }
 
+const BADGE_TONES = {
+  neutral: '',
+  emerald: 'lb-tag--mint',
+  mint: 'lb-tag--mint',
+  success: 'lb-tag--mint',
+  amber: 'lb-tag--lemon',
+  warning: 'lb-tag--lemon',
+  rose: 'lb-tag--pink',
+  red: 'lb-tag--pink',
+  danger: 'lb-tag--pink',
+  pink: 'lb-tag--pink',
+  sky: 'lb-tag--cobalt',
+  violet: 'lb-tag--cobalt',
+  cobalt: 'lb-tag--cobalt',
+};
+
 export function Badge({ children, tone = 'neutral', className = '' }) {
   return (
-    <span className={`badge badge--${tone} ${className}`}>
+    <span className={`lb-tag ${BADGE_TONES[tone] ?? ''} ${className}`.trim()}>
       {children}
     </span>
   );
@@ -50,34 +68,87 @@ export function Badge({ children, tone = 'neutral', className = '' }) {
 
 export function Field({ label, hint, error, children, className = '' }) {
   return (
-    <div className={`nb-field ${className}`}>
-      <label className="nb-field__label">
+    <div className={`app-field ${className}`.trim()}>
+      <label className="app-field__label">
         {label && <span>{label}</span>}
         {children}
       </label>
       {error ? (
         <span className="form-error" role="alert">{error}</span>
       ) : hint ? (
-        <span className="nb-field__hint">{hint}</span>
+        <span className="app-field__hint">{hint}</span>
       ) : null}
     </div>
   );
 }
 
 export function Input({ className = '', ...props }) {
-  return <input className={`nb-input ${className}`} {...props} />;
+  return <input className={`lb-input app-input ${className}`.trim()} {...props} />;
 }
 
 export function Select({ children, className = '', ...props }) {
   return (
-    <select className={`nb-select ${className}`} {...props}>
+    <select className={`lb-input lb-select ${className}`.trim()} {...props}>
       {children}
     </select>
   );
 }
 
 export function Textarea({ className = '', ...props }) {
-  return <textarea className={`nb-textarea ${className}`} {...props} />;
+  return <textarea className={`lb-input lb-textarea ${className}`.trim()} {...props} />;
+}
+
+/** Control segmentado con la gota viajera de Liquid Brutal. */
+export function Segmented({ options, value, onChange, ariaLabel, className = '' }) {
+  const ref = useRef(null);
+  const onChangeRef = useRef(onChange);
+  const optionsRef = useRef(options);
+
+  useEffect(() => {
+    onChangeRef.current = onChange;
+    optionsRef.current = options;
+  }, [onChange, options]);
+
+  useEffect(() => {
+    const seg = ref.current;
+    if (!seg) return undefined;
+    window.LiquidBrutal?.init(seg);
+    const handler = (event) => onChangeRef.current?.(event.detail?.value);
+    seg.addEventListener('lb:change', handler);
+    return () => seg.removeEventListener('lb:change', handler);
+  }, []);
+
+  // Mantiene la gota alineada si el valor cambia desde fuera (p. ej. reinicio de filtros).
+  useEffect(() => {
+    const seg = ref.current;
+    if (!seg) return;
+    const idx = Math.max(0, options.findIndex((o) => o.value === value));
+    const item = seg.querySelectorAll('.lb-seg__item')[idx];
+    const drop = seg.querySelector('.lb-seg__drop');
+    if (!item || !drop) return;
+    drop.style.setProperty('--l', `${item.offsetLeft}px`);
+    drop.style.setProperty('--r', `${seg.clientWidth - item.offsetLeft - item.offsetWidth}px`);
+  }, [value, options]);
+
+  return (
+    <div
+      ref={ref}
+      className={`lb-seg lb-glass app-seg ${className}`.trim()}
+      aria-label={ariaLabel}
+    >
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          className="lb-seg__item"
+          data-value={option.value}
+          aria-checked={option.value === value ? 'true' : 'false'}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export function Modal({ open, onClose, title, children, wide = false }) {
@@ -124,9 +195,13 @@ export function Modal({ open, onClose, title, children, wide = false }) {
     document.addEventListener('keydown', onKeyDown);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    // Mientras el diálogo está abierto, el resto de la app queda inerte para lectores/teclado
+    const rootEl = document.getElementById('root');
+    if (rootEl) rootEl.setAttribute('inert', '');
 
     const timer = setTimeout(() => {
       if (!dialogRef.current) return;
+      window.LiquidBrutal?.init(dialogRef.current);
       const target =
         dialogRef.current.querySelector('[data-autofocus]') ||
         dialogRef.current.querySelector('input:not([type="hidden"]), select, textarea') ||
@@ -137,6 +212,7 @@ export function Modal({ open, onClose, title, children, wide = false }) {
     return () => {
       document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = previousOverflow;
+      if (rootEl) rootEl.removeAttribute('inert');
       clearTimeout(timer);
       if (previousFocus instanceof HTMLElement && document.contains(previousFocus)) {
         previousFocus.focus({ preventScroll: true });
@@ -147,18 +223,18 @@ export function Modal({ open, onClose, title, children, wide = false }) {
   if (!open) return null;
 
   return createPortal(
-    <div className="modal">
-      <div className="modal__backdrop" onClick={() => onCloseRef.current?.()} aria-hidden="true" />
+    <div className="app-modal">
+      <div className="app-modal__backdrop" onClick={() => onCloseRef.current?.()} aria-hidden="true" />
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`modal__dialog ${wide ? 'modal__dialog--wide' : ''}`}
+        className={`app-modal__dialog ${wide ? 'app-modal__dialog--wide' : ''}`.trim()}
       >
-        <div className="modal__head">
-          <h2 id={titleId} className="modal__title">{title}</h2>
+        <div className="app-modal__head">
+          <h2 id={titleId} className="app-modal__title">{title}</h2>
           <button type="button" className="icon-btn" onClick={() => onCloseRef.current?.()} aria-label="Cerrar ventana">
             <X size={18} aria-hidden="true" />
           </button>
@@ -172,30 +248,30 @@ export function Modal({ open, onClose, title, children, wide = false }) {
 
 export function EmptyState({ icon: Icon, title, text, action }) {
   return (
-    <div className="empty animate-fade-up">
-      <span className="tile tile--primary empty__icon" aria-hidden="true">
-        <Icon />
+    <div className="app-empty">
+      <span className="app-empty__icon" aria-hidden="true">
+        <Icon size={24} />
       </span>
-      <h3 className="empty__title">{title}</h3>
-      <p className="empty__text">{text}</p>
-      {action && <div className="empty__action">{action}</div>}
+      <h3 className="app-empty__title">{title}</h3>
+      <p className="app-empty__text">{text}</p>
+      {action && <div className="app-empty__action">{action}</div>}
     </div>
   );
 }
 
 export function PageLoader({ text = 'Cargando…' }) {
   return (
-    <div className="loader" role="status" aria-live="polite">
-      <span className="spinner spinner--lg" aria-hidden="true" />
-      <span className="loader__text">{text}</span>
+    <div className="app-loader" role="status" aria-live="polite">
+      <span className="lb-spinner" aria-hidden="true" />
+      <span className="app-loader__text">{text}</span>
     </div>
   );
 }
 
 export function PanelLoader({ text = 'Cargando…' }) {
   return (
-    <div className="panel-loading" role="status" aria-live="polite">
-      <span className="spinner" aria-hidden="true" />
+    <div className="app-panel-loading" role="status" aria-live="polite">
+      <span className="lb-spinner" aria-hidden="true" />
       <span>{text}</span>
     </div>
   );
@@ -211,26 +287,26 @@ function pageWindow(page, pages) {
   return out;
 }
 
-export function Pager({ page, pages, count, onPage, itemLabel = 'resultados' }) {
+export function Pager({ page, pages, count, onPage, itemLabel = 'resultados', className = '' }) {
   if (pages <= 1) return null;
   return (
-    <div className="pager">
-      <p className="pager__info">
+    <div className={`app-pager ${className}`.trim()}>
+      <p className="app-pager__info">
         {count.toLocaleString('es-VE')} {itemLabel} · página {page} de {pages}
       </p>
-      <nav aria-label="Paginación" className="pager__nav">
+      <nav aria-label="Paginación" className="app-pager__nav">
         <button
           type="button"
           onClick={() => onPage(page - 1)}
           disabled={page <= 1}
           aria-label="Página anterior"
-          className="pager__btn"
+          className="lb-btn lb-btn--sm app-pagebtn"
         >
-          <ChevronLeft size={16} aria-hidden="true" />
+          <span className="lb-btn__label"><ChevronLeft size={16} aria-hidden="true" /></span>
         </button>
         {pageWindow(page, pages).map((p, i) =>
           p === '…' ? (
-            <span key={`gap-${i}`} className="pager__gap" aria-hidden="true">…</span>
+            <span key={`gap-${i}`} className="app-pager__gap" aria-hidden="true">…</span>
           ) : (
             <button
               key={p}
@@ -238,9 +314,9 @@ export function Pager({ page, pages, count, onPage, itemLabel = 'resultados' }) 
               onClick={() => onPage(p)}
               aria-current={p === page ? 'page' : undefined}
               aria-label={`Página ${p}`}
-              className="pager__btn"
+              className={`lb-btn lb-btn--sm app-pagebtn ${p === page ? 'lb-btn--lemon' : ''}`.trim()}
             >
-              {p}
+              <span className="lb-btn__label">{p}</span>
             </button>
           )
         )}
@@ -249,9 +325,9 @@ export function Pager({ page, pages, count, onPage, itemLabel = 'resultados' }) 
           onClick={() => onPage(page + 1)}
           disabled={page >= pages}
           aria-label="Página siguiente"
-          className="pager__btn"
+          className="lb-btn lb-btn--sm app-pagebtn"
         >
-          <ChevronRight size={16} aria-hidden="true" />
+          <span className="lb-btn__label"><ChevronRight size={16} aria-hidden="true" /></span>
         </button>
       </nav>
     </div>

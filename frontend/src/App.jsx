@@ -5,7 +5,7 @@ import PrivateRoute from './components/PrivateRoute';
 import Layout from './components/Layout';
 import ThemeToggle from './components/ThemeToggle';
 import { pageLoaders } from './routes';
-import { Wallet, ArrowUpRight, ArrowDownRight, Bell } from 'lucide-react';
+import { Wallet, ArrowUpRight, Bell } from 'lucide-react';
 
 const Dashboard = lazy(pageLoaders['/']);
 const Transactions = lazy(pageLoaders['/transactions']);
@@ -15,17 +15,18 @@ const Payments = lazy(pageLoaders['/payments']);
 const Reminders = lazy(pageLoaders['/reminders']);
 const Accounts = lazy(pageLoaders['/accounts']);
 const Calendar = lazy(pageLoaders['/calendar']);
+const Splits = lazy(pageLoaders['/splits']);
 
 function Suspender() {
   return (
-    <div className="route-loader" role="status" aria-live="polite">
-      <span className="spinner spinner--lg" aria-hidden="true" />
+    <div className="app-route-loader" role="status" aria-live="polite">
+      <span className="lb-spinner" aria-hidden="true" />
       <span className="sr-only">Cargando página…</span>
     </div>
   );
 }
 
-const MARQUEE_ITEMS = ['Ingresos', 'Gastos', 'Servicios', 'Cambios', 'Pagos', 'Recordatorios', 'Calendario', 'BCV + P2P'];
+const MARQUEE_ITEMS = ['Ingresos', 'Gastos', 'Servicios', 'Cambios', 'Pagos', 'Compartidos', 'Recordatorios', 'Calendario', 'BCV + P2P'];
 
 function AuthGate({ children }) {
   const features = [
@@ -36,66 +37,59 @@ function AuthGate({ children }) {
 
   return (
     <div className="auth">
-      <ThemeToggle className="auth__theme-toggle" />
+      <div className="auth__prism" aria-hidden="true" />
+      <div className="auth__theme">
+        <ThemeToggle />
+      </div>
+
       <div className="auth__grid">
         <section className="auth__hero" aria-label="Presentación de Payrole">
-          <div className="auth__brand">
-            <span className="brand-mark" aria-hidden="true">P</span>
-            <span className="brand-text">
-              <span className="brand-name">Payrole</span>
-              <span className="brand-sub">Finanzas centrales</span>
-            </span>
+          <div className="auth-brand">
+            <i aria-hidden="true">P</i>
+            <span>Payrole</span>
           </div>
 
           <div className="auth__copy">
-            <span className="nb-pill nb-pill--yellow auth__kicker">★ Tu centro financiero personal</span>
+            <span className="auth__kicker">★ Tu centro financiero personal</span>
             <h1>
               Tu dinero,<br />
-              en <span className="nb-mark">una sola</span><br />
-              <span className="nb-underline">consola</span>.
+              en <span className="auth__pill">una sola</span><br />
+              <span className="auth__underline">consola</span>.
             </h1>
             <p className="auth__lead">
-              <b>Ingresos, gastos, servicios, cripto a bolívares y pagos con tarjeta o PayPal.</b>{' '}
+              <b>Ingresos, gastos, servicios, cripto a bolívares, pagos y gastos compartidos.</b>{' '}
               Centralizado, con gráficas y recordatorios para no perderte de nada.
             </p>
             <div className="auth__pills">
-              <span className="nb-pill nb-pill--mint">Tasas BCV + P2P diarias</span>
-              <span className="nb-pill nb-pill--purple">Calendario de pagos</span>
-              <span className="nb-pill nb-pill--pink">Recordatorios por email</span>
+              <span className="lb-tag lb-tag--cobalt">Tasas BCV + P2P diarias</span>
+              <span className="lb-tag lb-tag--lemon">Calendario de pagos</span>
+              <span className="lb-tag lb-tag--mint">Gastos compartidos</span>
             </div>
           </div>
 
-          <div className="auth-mock" aria-hidden="true">
-            <span className="nb-star nb-star--purple auth-mock__star" style={{ '--s': '4.9rem' }}>
-              <span>24/7</span>
-            </span>
-            <div className="auth-mock__balance">
-              <span className="auth-mock__label">Balance total</span>
-              <strong>$ 1.284,50</strong>
+          <div className="auth__preview lb-panel" aria-hidden="true">
+            <p className="lb-label">Balance total</p>
+            <span className="auth__preview-amount">$ 1.284,50</span>
+            <div className="lb-row">
+              <span>Nómina <small className="lb-label">Ingreso · hoy</small></span>
+              <b className="lb-pos">+ 120,00</b>
             </div>
-            <div className="auth-mock__row">
-              <span className="tile tile--mint"><ArrowUpRight size={17} /></span>
-              <span><b>Nómina</b><small>Ingreso · hoy</small></span>
-              <span className="numeric">+ 120,00</span>
-            </div>
-            <div className="auth-mock__row">
-              <span className="tile tile--hot"><ArrowDownRight size={17} /></span>
-              <span><b>Netflix</b><small>Servicio · mensual</small></span>
-              <span className="numeric">− 9,99</span>
+            <div className="lb-row">
+              <span>Netflix <small className="lb-label">Servicio · mensual</small></span>
+              <b className="lb-neg">− 9,99</b>
             </div>
           </div>
         </section>
 
         <section className="auth__panel" aria-label="Acceso a tu cuenta">
           <div className="auth__mobile-brand">
-            <span className="brand-mark" aria-hidden="true">P</span>
-            <span className="brand-text">
-              <span className="brand-name">Payrole</span>
-              <span className="brand-sub">Finanzas centrales</span>
-            </span>
+            <div className="auth-brand">
+              <i aria-hidden="true">P</i>
+              <span>Payrole</span>
+            </div>
           </div>
           <div className="auth__form">{children}</div>
-          <ul className="auth__features" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+          <ul className="auth__features">
             {features.map((f) => {
               const Icon = f.icon;
               return (
@@ -110,7 +104,7 @@ function AuthGate({ children }) {
         </section>
       </div>
 
-      <div className="nb-marquee" aria-hidden="true">
+      <div className="lb-marquee" aria-hidden="true">
         <div>
           {[0, 1].map((copy) => (
             <Fragment key={copy}>
@@ -164,6 +158,8 @@ function App() {
               <Route path="/reminders" element={<Reminders />} />
               <Route path="/accounts" element={<Accounts />} />
               <Route path="/calendar" element={<Calendar />} />
+              <Route path="/splits" element={<Splits />} />
+              <Route path="/splits/:groupId" element={<Splits />} />
             </Route>
           </Route>
         </Routes>

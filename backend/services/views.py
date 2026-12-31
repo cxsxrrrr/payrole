@@ -22,7 +22,11 @@ class ServiceViewSet(viewsets.ModelViewSet):
     ordering_fields = ['next_payment_date', 'amount', 'created_at']
 
     def get_queryset(self):
-        return Service.objects.select_related('payment_method').filter(user=self.request.user)
+        return (
+            Service.objects.select_related('payment_method')
+            .filter(user=self.request.user)
+            .order_by('next_payment_date', 'id')
+        )
 
     def perform_create(self, serializer):
         service = serializer.save(user=self.request.user)

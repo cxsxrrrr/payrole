@@ -78,7 +78,7 @@ class AccountViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Account.objects.filter(user=self.request.user)
+        return Account.objects.filter(user=self.request.user).order_by('-created_at', '-id')
 
     def get_serializer_context(self):
         ctx = super().get_serializer_context()

@@ -1,0 +1,10 @@
+/* Paleta retro (cian, verde, amarillo, rojo sobre negro). Cargar al final.
+   <html data-lb-paleta="retro">  ·  claro: añadir data-lb-theme="light" */
+:root[data-lb-paleta="retro"]{--lb-night:#000;--lb-cobalt:#92fcf8;--lb-pink:#fc0001;--lb-lemon:#fcd800;--lb-mint:#1efc70;
+--lb-ink:#f5f5f0;--lb-paper:#000;--lb-sheet:#151515;--lb-muted:#b5b5ad;--lb-glass-rgb:30 30 30;--lb-glass-alpha:.74;--lb-shine:.1;--lb-rim:rgb(255 255 255/.24);--lb-pos:#1efc70;--lb-neg:#ff5c5c;color-scheme:dark}
+:root[data-lb-paleta="retro"][data-lb-theme="light"]{--lb-ink:#000;--lb-paper:#f2f1ea;--lb-sheet:#fff;--lb-muted:#50504a;--lb-glass-rgb:255 255 255;--lb-glass-alpha:.72;--lb-shine:.4;--lb-rim:rgb(255 255 255/.9);--lb-edge:rgb(0 0 0/.32);--lb-pos:#006b2d;--lb-neg:#b80000;color-scheme:light}
+/* Los cuatro colores son rellenos con texto negro. El rojo va casi opaco para no bajar de 4.5:1. */
+[data-lb-paleta="retro"] .lb-btn--cobalt{--_tint:rgb(146 252 248/.95);--_text:#000;--_tide:#fcd800;--_tide-text:#000;--_cast:#fc0001}
+[data-lb-paleta="retro"] .lb-btn--pink{--_tint:rgb(252 0 1/.98);--_text:#000;--_tide:#fcd800;--_cast:#92fcf8;--_shine:.08}
+[data-lb-paleta="retro"] .lb-btn--lemon{--_tint:rgb(252 216 0/.95);--_tide:#1efc70;--_cast:#fc0001}
+[data-lb-paleta="retro"] .lb-btn--mint{--_tint:rgb(30 252 112/.95);--_tide:#fcd800;--_cast:#92fcf8}

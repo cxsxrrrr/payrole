@@ -227,16 +227,17 @@ class DashboardSummaryView(APIView):
                 'date': timezone.localtime(r.due_date).date().isoformat(),
                 'status': 'overdue' if r.due_date <= now else 'pending',
             })
-        upcoming.sort(key=lambda x: x['date'])
+        upcoming.sort(key=lambda x: (x['date'], x['kind'], x['id']))
         upcoming = upcoming[:8]
 
         recent_transactions = list(
             Transaction.objects.filter(user=user)
             .select_related('account')
-            .order_by('-date')[:6]
+            .order_by('-date', '-id')[:6]
         )
 
         return Response({
+            'generated_at': timezone.now().isoformat(),
             'total_balance': round(total_balance, 2),
             'total_income': round(income, 2),
             'total_expense': round(expense, 2),

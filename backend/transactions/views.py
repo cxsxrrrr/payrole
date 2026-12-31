@@ -26,7 +26,7 @@ class CategoryViewSet(viewsets.ModelViewSet):
     search_fields = ['name']
 
     def get_queryset(self):
-        return Category.objects.filter(user=self.request.user)
+        return Category.objects.filter(user=self.request.user).order_by('name', 'id')
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
@@ -45,6 +45,7 @@ class TransactionViewSet(viewsets.ModelViewSet):
             Transaction.objects.select_related('account', 'category')
             .prefetch_related('partial_payments')
             .filter(user=self.request.user)
+            .order_by('-date', '-id')
         )
 
     def perform_create(self, serializer):

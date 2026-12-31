@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import api, { errorMessage, getCached } from '../api/axios';
-import { Badge, Button, EmptyState, Field, Input, Modal, Select, Textarea, PageLoader, Pager } from '../components/ui';
+import api, { errorMessage, getAllCached, getCached } from '../api/axios';
+import { Badge, Button, EmptyState, Field, Input, Modal, Select, Textarea, PageLoader, Pager, Segmented } from '../components/ui';
 import { useToast } from '../components/toast-context';
+import useAutoRefresh from '../hooks/useAutoRefresh';
 import { Bell, Plus, Check, Clock3, Pencil, Trash2, BellRing, Mail } from 'lucide-react';
 
 const emptyForm = {
@@ -31,17 +32,17 @@ export default function Reminders() {
   const reqRef = useRef(0);
 
   const load = useCallback(
-    (p = page) => {
+    (p = page, force = false) => {
       const reqId = ++reqRef.current;
       return Promise.all([
-        getCached('/reminders/reminders/', { params: { page: p, status: filter || undefined } }, { ttl: 10000 }),
-        getCached('/services/services/', {}, { ttl: 60000 }),
+        getCached('/reminders/reminders/', { params: { page: p, status: filter || undefined } }, { ttl: 10000, force }),
+        getAllCached('/services/services/', {}, { ttl: 60000, force }),
       ])
-        .then(([listRes, servicesRes]) => {
+        .then(([listRes, servicesList]) => {
           if (reqId !== reqRef.current) return;
           setList(listRes.data.results || listRes.data);
           setCount(listRes.data.count ?? listRes.data.length);
-          setServices(servicesRes.data.results || servicesRes.data);
+          setServices(servicesList);
         })
         .catch((err) => {
           if (reqId === reqRef.current) notify(errorMessage(err), 'danger');
@@ -56,6 +57,10 @@ export default function Reminders() {
   useEffect(() => {
     load(page);
   }, [page, filter, load]);
+
+  useAutoRefresh(() => {
+    load(page, true);
+  }, 45000);
 
   const openCreate = () => {
     setForm({ ...emptyForm, due_date: new Date().toISOString().slice(0, 16) });
@@ -129,38 +134,36 @@ export default function Reminders() {
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
 
   return (
-    <div className="page animate-fade-up">
-      <header className="page-head">
+    <div className="app-page animate-fade-up">
+      <header className="app-page-head">
         <div>
           <h1>Recordatorios</h1>
-          <p className="page-sub">Los servicios activos generan recordatorios automáticos</p>
+          <p className="app-sub">Los servicios activos generan recordatorios automáticos</p>
         </div>
-        <div className="page-actions">
+        <div className="app-actions">
           <Button variant="primary" onClick={openCreate}>
             <Plus size={16} aria-hidden="true" /> Nuevo recordatorio
           </Button>
         </div>
       </header>
 
-      <div className="segmented" role="group" aria-label="Filtrar recordatorios por estado">
-        {[['', 'Todos'], ['pending', 'Pendientes'], ['sent', 'Enviados'], ['dismissed', 'Descartados']].map(([v, label]) => (
-          <button
-            key={v}
-            type="button"
-            onClick={() => { setFilter(v); setPage(1); }}
-            aria-pressed={filter === v}
-            className="seg-btn"
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        ariaLabel="Filtrar recordatorios por estado"
+        value={filter}
+        onChange={(v) => { setFilter(v); setPage(1); }}
+        options={[
+          { value: '', label: 'Todos' },
+          { value: 'pending', label: 'Pendientes' },
+          { value: 'sent', label: 'Enviados' },
+          { value: 'dismissed', label: 'Descartados' },
+        ]}
+      />
 
       {loading && list.length === 0 ? (
         <PageLoader text="Cargando recordatorios…" />
       ) : (
         <>
-          <div className="list">
+          <div className="lb-panel list">
             {list.map((r, i) => {
               const overdue = r.status === 'pending' && new Date(r.due_date) < new Date();
               const busy = busyId === r.id;
@@ -251,18 +254,16 @@ export default function Reminders() {
               );
             })}
             {list.length === 0 && (
-              <div className="nb-card">
-                <EmptyState
-                  icon={Bell}
-                  title={filter ? 'Sin resultados' : 'Sin recordatorios'}
-                  text={filter ? 'No hay recordatorios con este estado.' : 'Crea uno manualmente o añade servicios para que se generen solos.'}
-                  action={!filter && (
-                    <Button variant="primary" onClick={openCreate}>
-                      <Plus size={16} aria-hidden="true" /> Nuevo recordatorio
-                    </Button>
-                  )}
-                />
-              </div>
+              <EmptyState
+                icon={Bell}
+                title={filter ? 'Sin resultados' : 'Sin recordatorios'}
+                text={filter ? 'No hay recordatorios con este estado.' : 'Crea uno manualmente o añade servicios para que se generen solos.'}
+                action={!filter && (
+                  <Button variant="primary" onClick={openCreate}>
+                    <Plus size={16} aria-hidden="true" /> Nuevo recordatorio
+                  </Button>
+                )}
+              />
             )}
           </div>
           <Pager page={page} pages={pages} count={count} onPage={setPage} itemLabel="recordatorios" />
@@ -297,7 +298,7 @@ export default function Reminders() {
             </Select>
           </Field>
           {error && <p className="form-error" role="alert">{error}</p>}
-          <div className="modal__actions">
+          <div className="app-modal__actions">
             <Button variant="ghost" onClick={() => setModal(false)}>Cancelar</Button>
             <Button type="submit" loading={saving}>{form.id ? 'Guardar' : 'Crear'}</Button>
           </div>

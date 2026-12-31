@@ -4,23 +4,47 @@ import { useClerk, useUser } from '@clerk/react';
 import { clearApiCache } from '../api/axios';
 import { prefetchAllPages, prefetchPage } from '../routes';
 import ThemeToggle from './ThemeToggle';
+import useMediaQuery from '../hooks/useMediaQuery';
 import {
-  LayoutDashboard, ArrowRightLeft, Wallet, CreditCard, Bell, Repeat, Landmark, LogOut, ChevronLeft, CalendarDays, Menu, X,
+  LayoutDashboard, ArrowRightLeft, Wallet, CreditCard, Bell, Repeat, Landmark, LogOut,
+  ChevronLeft, CalendarDays, Plus, Eye, EyeOff, HandCoins, X, Menu,
 } from 'lucide-react';
 
 const nav = [
-  { section: 'Panel', items: [
-    { path: '/', label: 'Dashboard', icon: LayoutDashboard },
-    { path: '/calendar', label: 'Calendario', icon: CalendarDays },
-    { path: '/transactions', label: 'Transacciones', icon: ArrowRightLeft },
-    { path: '/accounts', label: 'Cuentas', icon: Landmark },
-  ]},
-  { section: 'Control', items: [
-    { path: '/services', label: 'Servicios', icon: Wallet },
-    { path: '/exchanges', label: 'Cambios', icon: Repeat },
-    { path: '/payments', label: 'Pagos', icon: CreditCard },
-    { path: '/reminders', label: 'Recordatorios', icon: Bell },
-  ]},
+  {
+    section: 'Panel',
+    items: [
+      { path: '/', label: 'Dashboard', icon: LayoutDashboard },
+      { path: '/calendar', label: 'Calendario', icon: CalendarDays },
+      { path: '/transactions', label: 'Transacciones', icon: ArrowRightLeft },
+      { path: '/accounts', label: 'Cuentas', icon: Landmark },
+    ],
+  },
+  {
+    section: 'Control',
+    items: [
+      { path: '/services', label: 'Servicios', icon: Wallet },
+      { path: '/exchanges', label: 'Cambios', icon: Repeat },
+      { path: '/payments', label: 'Pagos', icon: CreditCard },
+      { path: '/reminders', label: 'Recordatorios', icon: Bell },
+      { path: '/splits', label: 'Compartidos', icon: HandCoins },
+    ],
+  },
+];
+
+const mobileTabs = [
+  { path: '/', label: 'Inicio', icon: LayoutDashboard },
+  { path: '/transactions', label: 'Movimientos', icon: ArrowRightLeft },
+  { path: '/calendar', label: 'Calendario', icon: CalendarDays },
+  { path: '/accounts', label: 'Cuentas', icon: Landmark },
+];
+
+const moreItems = [
+  { path: '/services', label: 'Servicios', icon: Wallet },
+  { path: '/exchanges', label: 'Cambios', icon: Repeat },
+  { path: '/payments', label: 'Pagos', icon: CreditCard },
+  { path: '/reminders', label: 'Recordatorios', icon: Bell },
+  { path: '/splits', label: 'Gastos compartidos', icon: HandCoins },
 ];
 
 const ROUTE_TITLES = {
@@ -32,59 +56,28 @@ const ROUTE_TITLES = {
   '/exchanges': 'Cambios',
   '/payments': 'Pagos',
   '/reminders': 'Recordatorios',
+  '/splits': 'Gastos compartidos',
 };
 
-function Brand() {
-  return (
-    <>
-      <span className="brand-mark" aria-hidden="true">P</span>
-      <span className="brand-text">
-        <span className="brand-name">Payrole</span>
-        <span className="brand-sub">Finanzas centrales</span>
-      </span>
-    </>
-  );
+function isActive(pathname, path) {
+  if (path === '/') return pathname === '/';
+  if (path === '/splits') return pathname === '/splits' || pathname.startsWith('/splits/');
+  return pathname === path || pathname.startsWith(path + '/');
 }
 
-function NavLinks({ pathname, onNavigate }) {
-  return (
-    <>
-      {nav.map((group) => (
-        <div key={group.section}>
-          <p className="nav-section__label">{group.section}</p>
-          <div className="nav-list">
-            {group.items.map((item) => {
-              const Icon = item.icon;
-              const active = pathname === item.path;
-              return (
-                <Link
-                  key={item.path}
-                  to={item.path}
-                  onClick={onNavigate}
-                  onPointerEnter={() => prefetchPage(item.path)}
-                  onFocus={() => prefetchPage(item.path)}
-                  aria-current={active ? 'page' : undefined}
-                  className="nav-link"
-                >
-                  <Icon size={18} aria-hidden="true" />
-                  {item.label}
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-      ))}
-    </>
-  );
+function pageTitle(pathname) {
+  if (ROUTE_TITLES[pathname]) return ROUTE_TITLES[pathname];
+  if (pathname.startsWith('/splits/')) return 'Gastos compartidos';
+  return 'Payrole';
 }
 
-function UserBox({ email, initial, onSignOut, className }) {
+function UserBox({ email, initial, onSignOut, className = '' }) {
   return (
-    <div className={className}>
-      <span className="avatar" aria-hidden="true">{initial}</span>
-      <span className="user-meta">
-        <span className="user-email" title={email}>{email}</span>
-        <span className="user-sub">Cuenta Clerk</span>
+    <div className={`lb-sidebar-user ${className}`.trim()}>
+      <span className="lb-avatar" aria-hidden="true">{initial}</span>
+      <span className="lb-user-meta">
+        <b title={email}>{email}</b>
+        <small>Cuenta Clerk</small>
       </span>
       <button
         type="button"
@@ -104,12 +97,23 @@ export default function Layout() {
   const { signOut } = useClerk();
   const location = useLocation();
   const navigate = useNavigate();
-  const canGoBack = location.pathname !== '/';
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuBtnRef = useRef(null);
-  const drawerRef = useRef(null);
+  const isMobile = useMediaQuery('(max-width: 699px)');
+  const [hideAmounts, setHideAmounts] = useState(false);
+  const [navVersion, setNavVersion] = useState(0);
+  const [sheetTick, setSheetTick] = useState(0);
+  const rootRef = useRef(null);
   const mainRef = useRef(null);
+  const moreDialogRef = useRef(null);
   const prevPathRef = useRef(location.pathname);
+  const lastNavRef = useRef(null);
+  const pathRef = useRef(location.pathname);
+
+  useEffect(() => {
+    pathRef.current = location.pathname;
+  }, [location.pathname]);
+
+  const canGoBack = location.pathname !== '/';
+  const title = pageTitle(location.pathname);
 
   // Precarga en segundo plano los chunks de las páginas cuando el navegador está libre
   useEffect(() => {
@@ -123,57 +127,49 @@ export default function Layout() {
 
   // Título de documento + foco en el contenido al cambiar de ruta
   useEffect(() => {
-    document.title = `${ROUTE_TITLES[location.pathname] || 'Payrole'} · Payrole`;
+    document.title = `${pageTitle(location.pathname)} · Payrole`;
     if (prevPathRef.current === location.pathname) return;
     prevPathRef.current = location.pathname;
     window.scrollTo(0, 0);
     mainRef.current?.focus({ preventScroll: true });
+    const source = lastNavRef.current;
+    lastNavRef.current = null;
+    // Si la navegación no vino de la barra lateral/pestañas, se remontan para recolocar la gota
+    if (source !== 'side' && source !== 'tab') setNavVersion((v) => v + 1);
   }, [location.pathname]);
 
-  // Drawer móvil: bloqueo de scroll, Escape, trampa de foco y retorno de foco
+  // Inicializa los comportamientos de Liquid Brutal sobre el árbol renderizado
   useEffect(() => {
-    if (!menuOpen) return undefined;
-    const panel = drawerRef.current;
-    const menuButton = menuBtnRef.current;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const root = rootRef.current;
+    if (!root) return;
+    window.LiquidBrutal?.init(root);
+  }, [location.pathname, navVersion, isMobile, sheetTick]);
 
-    const timer = setTimeout(() => {
-      panel?.querySelector('[data-autofocus]')?.focus({ preventScroll: true });
-    }, 30);
+  // Cierra la hoja "Más" si se navega desde uno de sus enlaces
+  useEffect(() => {
+    const dialog = moreDialogRef.current;
+    if (dialog?.open) dialog.close();
+  }, [location.pathname]);
 
-    const onKey = (event) => {
-      if (event.key === 'Escape') {
-        setMenuOpen(false);
-        return;
-      }
-      if (event.key !== 'Tab' || !panel) return;
-      const focusables = Array.from(
-        panel.querySelectorAll('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')
-      ).filter((el) => el.getClientRects().length > 0);
-      if (!focusables.length) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
+  // La hoja "Más" usa <dialog> nativo: al cerrarse restaura la gota de la pestaña activa
+  useEffect(() => {
+    const dialog = moreDialogRef.current;
+    if (!dialog) return undefined;
+    const onClose = () => {
+      setSheetTick((t) => t + 1);
+      requestAnimationFrame(() => {
+        const bar = rootRef.current?.querySelector('.lb-tabbar');
+        const path = pathRef.current;
+        const activeTab = mobileTabs.find((tab) => isActive(path, tab.path));
+        if (bar && activeTab) {
+          const btn = bar.querySelector(`.lb-tab[data-path="${activeTab.path}"]`);
+          btn?.click();
+        }
+      });
     };
-
-    const onPopState = () => setMenuOpen(false);
-    document.addEventListener('keydown', onKey);
-    window.addEventListener('popstate', onPopState);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      window.removeEventListener('popstate', onPopState);
-      document.body.style.overflow = previousOverflow;
-      clearTimeout(timer);
-      menuButton?.focus({ preventScroll: true });
-    };
-  }, [menuOpen]);
+    dialog.addEventListener('close', onClose);
+    return () => dialog.removeEventListener('close', onClose);
+  }, [isMobile, navVersion]);
 
   const email = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || 'Usuario';
   const initial = (user?.firstName || user?.username || email[0] || 'P').trim().charAt(0).toUpperCase();
@@ -182,98 +178,258 @@ export default function Layout() {
     signOut();
   };
 
+  const handleNavigate = (path, source) => {
+    lastNavRef.current = path === pathRef.current ? null : source;
+  };
+
+  const closeMore = () => {
+    const dialog = moreDialogRef.current;
+    if (dialog?.open) dialog.close();
+  };
+
+  const privacyLabel = hideAmounts ? 'Mostrar montos' : 'Ocultar montos';
+  const moreActive = !mobileTabs.some((tab) => isActive(location.pathname, tab.path));
+
   return (
-    <div className="app-shell">
+    <div className="app-root" ref={rootRef}>
       <a className="skip-link" href="#contenido">Saltar al contenido</a>
 
-      <aside className="sidebar" aria-label="Barra lateral">
-        <div className="sidebar__brand">
-          <Brand />
-        </div>
-        <nav className="sidebar__nav" aria-label="Navegación principal">
-          <NavLinks pathname={location.pathname} />
-        </nav>
-        <div className="sidebar__theme">
-          <ThemeToggle showLabel />
-        </div>
-        <UserBox className="sidebar__user" email={email} initial={initial} onSignOut={handleSignOut} />
-      </aside>
-
-      <div className="app-main">
-        <header className="mobile-header">
-          <div className="mobile-header__group">
-            {canGoBack && (
-              <button
-                type="button"
-                onClick={() => navigate(-1)}
-                aria-label="Volver a la página anterior"
-                title="Volver"
-                className="icon-btn"
-              >
-                <ChevronLeft size={18} aria-hidden="true" />
-              </button>
-            )}
-            <Link to="/" className="mobile-brand" aria-label="Payrole — ir al dashboard">
-              <Brand />
+      {!isMobile ? (
+        <div className={`lb-shell lb-only-desktop ${hideAmounts ? 'lb-hidden-amounts' : ''}`.trim()}>
+          <aside key={`side-${navVersion}`} className="lb-sidebar" aria-label="Barra lateral">
+            <Link to="/" className="lb-brand" aria-label="Payrole — ir al dashboard">
+              <i aria-hidden="true">P</i>
+              <span>Payrole</span>
             </Link>
-          </div>
-          <ThemeToggle />
-          <button
-            ref={menuBtnRef}
-            type="button"
-            onClick={() => setMenuOpen(true)}
-            aria-label="Abrir menú de navegación"
-            aria-expanded={menuOpen}
-            aria-controls="mobile-menu"
-            className="icon-btn"
-          >
-            <Menu size={19} aria-hidden="true" />
-          </button>
-        </header>
 
-        <main id="contenido" ref={mainRef} tabIndex={-1} className="app-content">
-          {canGoBack && (
-            <div className="back-row">
-              <button
-                type="button"
-                onClick={() => navigate(-1)}
-                className="nb-btn nb-btn--white nb-btn--sm"
-              >
-                <ChevronLeft size={16} aria-hidden="true" />
-                Volver
-              </button>
+            <nav className="sidebar__nav" aria-label="Navegación principal">
+              {nav.map((group) => (
+                <div className="lb-nav__group" key={group.section}>
+                  <p>{group.section}</p>
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <Link
+                        key={item.path}
+                        to={item.path}
+                        data-value={item.label}
+                        onClick={() => handleNavigate(item.path, 'side')}
+                        onPointerEnter={() => prefetchPage(item.path)}
+                        onFocus={() => prefetchPage(item.path)}
+                        aria-current={isActive(location.pathname, item.path) ? 'page' : undefined}
+                        className="lb-nav__item"
+                      >
+                        <Icon size={18} aria-hidden="true" />
+                        {item.label}
+                      </Link>
+                    );
+                  })}
+                </div>
+              ))}
+            </nav>
+
+            <div className="lb-nav__foot">
+              <UserBox className="app-sidebar-user" email={email} initial={initial} onSignOut={handleSignOut} />
+              <ThemeToggle variant="sidebar" />
             </div>
-          )}
-          <Outlet />
-        </main>
-      </div>
+          </aside>
 
-      {menuOpen && (
-        <div className="drawer" role="dialog" aria-modal="true" aria-label="Menú de navegación">
-          <div className="drawer__backdrop" onClick={() => setMenuOpen(false)} aria-hidden="true" />
-          <div ref={drawerRef} id="mobile-menu" className="drawer__panel">
-            <div className="drawer__head">
-              <div className="brand-row">
-                <Brand />
+          <div className="lb-shell__main">
+            <header className="lb-topbar">
+              <p className="lb-topbar__title">{title}</p>
+              <div className="lb-topbar__actions">
+                <button
+                  type="button"
+                  className="lb-icon lb-topbar__privacy"
+                  onClick={() => setHideAmounts((v) => !v)}
+                  aria-label={privacyLabel}
+                  title={privacyLabel}
+                  aria-pressed={hideAmounts}
+                >
+                  {hideAmounts ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
+                </button>
+                <ThemeToggle />
+                <Link
+                  to="/transactions?nuevo=gasto"
+                  className="lb-btn lb-btn--sm lb-btn--cobalt"
+                  onClick={() => handleNavigate('/transactions', 'topbar')}
+                >
+                  <span className="lb-btn__label">
+                    <Plus size={16} aria-hidden="true" /> Nuevo gasto
+                  </span>
+                </Link>
               </div>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => setMenuOpen(false)}
-                aria-label="Cerrar menú"
-                data-autofocus
-              >
+            </header>
+
+            <main id="contenido" ref={mainRef} tabIndex={-1} className="lb-main">
+              {canGoBack && (
+                <div className="app-back-row">
+                  <button
+                    type="button"
+                    onClick={() => navigate(-1)}
+                    className="lb-btn lb-btn--sm"
+                  >
+                    <span className="lb-btn__label">
+                      <ChevronLeft size={16} aria-hidden="true" /> Volver
+                    </span>
+                  </button>
+                </div>
+              )}
+              <Outlet />
+            </main>
+          </div>
+        </div>
+      ) : (
+        <div className="lb-only-mobile">
+          <div className={`lb-app ${hideAmounts ? 'lb-hidden-amounts' : ''}`.trim()}>
+            <div className="lb-prism" aria-hidden="true" />
+
+            <header className="lb-top">
+              <Link to="/" className="lb-btn lb-btn--sm app-mobile-brand" aria-label="Payrole — ir al dashboard">
+                <span className="lb-btn__label">
+                  <i aria-hidden="true">P</i>Payrole
+                </span>
+              </Link>
+              <div className="lb-cluster lb-glass">
+                <button
+                  type="button"
+                  onClick={() => setHideAmounts((v) => !v)}
+                  aria-label={privacyLabel}
+                  title={privacyLabel}
+                  aria-pressed={hideAmounts}
+                >
+                  {hideAmounts ? <EyeOff size={21} aria-hidden="true" /> : <Eye size={21} aria-hidden="true" />}
+                </button>
+                <ThemeToggle variant="cluster" />
+              </div>
+            </header>
+
+            <main id="contenido" ref={mainRef} tabIndex={-1} className="app-mobile-main">
+              {canGoBack && (
+                <div className="app-mobile-back">
+                  <button type="button" onClick={() => navigate(-1)} className="lb-btn lb-btn--sm">
+                    <span className="lb-btn__label">
+                      <ChevronLeft size={16} aria-hidden="true" /> Volver
+                    </span>
+                  </button>
+                </div>
+              )}
+              <Outlet />
+            </main>
+          </div>
+
+          <div className="lb-edge-fade" aria-hidden="true" />
+
+          <nav
+            key={`tabs-${navVersion}`}
+            className="lb-tabbar lb-glass"
+            aria-label="Navegación principal"
+            data-lb-refract="26"
+            data-lb-blur="12"
+          >
+            {mobileTabs.map((tab) => {
+              const Icon = tab.icon;
+              const active = isActive(location.pathname, tab.path);
+              return (
+                <button
+                  key={tab.path}
+                  type="button"
+                  className="lb-tab"
+                  data-path={tab.path}
+                  data-value={tab.label}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => {
+                    handleNavigate(tab.path, 'tab');
+                    prefetchPage(tab.path);
+                    navigate(tab.path);
+                  }}
+                  onPointerEnter={() => prefetchPage(tab.path)}
+                >
+                  <Icon size={22} aria-hidden="true" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              className="lb-tab"
+              data-lb-open="more"
+              data-value="Más"
+              aria-current={moreActive ? 'page' : undefined}
+              aria-haspopup="dialog"
+              aria-label="Más secciones"
+            >
+              <Menu size={22} aria-hidden="true" />
+              <span>Más</span>
+            </button>
+          </nav>
+
+          <dialog
+            ref={moreDialogRef}
+            id="more"
+            className="lb-dialog lb-glass lb-drawer app-more-sheet"
+            aria-labelledby="more-title"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                closeMore();
+              }
+            }}
+            onCancel={(event) => {
+              event.preventDefault();
+              closeMore();
+            }}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) closeMore();
+            }}
+          >
+            <div className="app-more-sheet__head">
+              <h2 id="more-title">Más</h2>
+              <button type="button" className="icon-btn" onClick={closeMore} aria-label="Cerrar menú">
                 <X size={18} aria-hidden="true" />
               </button>
             </div>
-            <nav className="drawer__nav" aria-label="Navegación móvil">
-              <NavLinks pathname={location.pathname} onNavigate={() => setMenuOpen(false)} />
+
+            <nav className="app-sheet-menu" aria-label="Más secciones">
+              {moreItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.path}
+                    to={item.path}
+                    className={`lb-btn ${item.path === '/splits' ? 'app-sheet-wide' : ''}`.trim()}
+                    onPointerEnter={() => prefetchPage(item.path)}
+                  >
+                    <span className="lb-btn__label">
+                      <Icon size={17} aria-hidden="true" /> {item.label}
+                    </span>
+                  </Link>
+                );
+              })}
             </nav>
-            <div className="drawer__theme">
-              <ThemeToggle showLabel />
+
+            <div className="app-more-sheet__tools">
+              <ThemeToggle variant="sidebar" />
             </div>
-            <UserBox className="drawer__user" email={email} initial={initial} onSignOut={handleSignOut} />
-          </div>
+
+            <div className="app-sheet-user">
+              <span className="lb-avatar" aria-hidden="true">{initial}</span>
+              <span className="lb-user-meta">
+                <b title={email}>{email}</b>
+                <small>Cuenta Clerk</small>
+              </span>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="icon-btn"
+                aria-label="Cerrar sesión"
+                title="Cerrar sesión"
+              >
+                <LogOut size={16} aria-hidden="true" />
+              </button>
+            </div>
+          </dialog>
         </div>
       )}
     </div>

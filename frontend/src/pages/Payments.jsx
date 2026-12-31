@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import api, { errorMessage, getCached } from '../api/axios';
-import { Badge, Button, EmptyState, Field, Input, Modal, PanelLoader, Select, Pager } from '../components/ui';
+import api, { errorMessage, getAllCached, getCached } from '../api/axios';
+import { Badge, Button, EmptyState, Field, Input, Modal, PanelLoader, Select, Pager, Segmented } from '../components/ui';
 import { useToast } from '../components/toast-context';
+import useAutoRefresh from '../hooks/useAutoRefresh';
 import { CreditCard, Plus, Trash2, Pencil, Zap, CheckCircle2, XCircle } from 'lucide-react';
 
 function fmt(v) {
@@ -23,6 +24,9 @@ const STATUS_LABEL = { pending: 'Pendiente', processing: 'Procesando', completed
 export default function Payments() {
   const notify = useToast();
   const [methods, setMethods] = useState([]);
+  const [allMethods, setAllMethods] = useState([]);
+  const [methodsPage, setMethodsPage] = useState(1);
+  const [methodsCount, setMethodsCount] = useState(0);
   const [payments, setPayments] = useState([]);
   const [services, setServices] = useState([]);
   const [statusFilter, setStatusFilter] = useState('');
@@ -41,19 +45,23 @@ export default function Payments() {
   const reqRef = useRef(0);
 
   const load = useCallback(
-    (p = page) => {
+    (p = page, mp = methodsPage, force = false) => {
       const reqId = ++reqRef.current;
       return Promise.all([
-        getCached('/payments/payment-methods/', {}, { ttl: 60000 }),
-        getCached('/payments/payments/', { params: { page: p, status: statusFilter || undefined } }, { ttl: 10000 }),
-        getCached('/services/services/', {}, { ttl: 60000 }),
+        getCached('/payments/payment-methods/', { params: { page: mp } }, { ttl: 10000, force }),
+        getCached('/payments/payments/', { params: { page: p, status: statusFilter || undefined } }, { ttl: 10000, force }),
+        getAllCached('/payments/payment-methods/', {}, { ttl: 60000, force }),
+        getAllCached('/services/services/', {}, { ttl: 60000, force }),
       ])
-        .then(([methodsRes, paymentsRes, servicesRes]) => {
+        .then(([methodsRes, paymentsRes, methodsAll, servicesList]) => {
           if (reqId !== reqRef.current) return;
-          setMethods(methodsRes.data.results || methodsRes.data);
+          const methodData = methodsRes.data;
+          setMethods(methodData.results || methodData);
+          setMethodsCount(methodData.count ?? (methodData.results || methodData).length);
+          setAllMethods(methodsAll);
           setPayments(paymentsRes.data.results || paymentsRes.data);
           setCount(paymentsRes.data.count ?? paymentsRes.data.length);
-          setServices(servicesRes.data.results || servicesRes.data);
+          setServices(servicesList);
         })
         .catch((err) => {
           if (reqId === reqRef.current) notify(errorMessage(err), 'danger');
@@ -62,12 +70,16 @@ export default function Payments() {
           if (reqId === reqRef.current) setLoading(false);
         });
     },
-    [page, statusFilter, notify]
+    [page, methodsPage, statusFilter, notify]
   );
 
   useEffect(() => {
     load(page);
   }, [load, page]);
+
+  useAutoRefresh(() => {
+    load(page, methodsPage, true);
+  }, 45000);
 
   const openMethod = (m) => {
     setMethodForm(m ? {
@@ -99,14 +111,19 @@ export default function Payments() {
     try {
       await api.delete(`/payments/payment-methods/${m.id}/`);
       notify('Método eliminado', 'success');
-      load();
+      if (methods.length === 1 && methodsPage > 1) {
+        setMethodsPage(methodsPage - 1);
+      } else {
+        load();
+      }
     } catch (err) {
       notify(errorMessage(err), 'danger');
     }
   };
 
   const openPay = () => {
-    setPayForm({ ...emptyPayment, payment_method: methods.find((m) => m.is_default)?.id || methods[0]?.id || '' });
+    const source = allMethods.length ? allMethods : methods;
+    setPayForm({ ...emptyPayment, payment_method: source.find((m) => m.is_default)?.id || source[0]?.id || '' });
     setError('');
     setPayModal(true);
   };
@@ -144,16 +161,17 @@ export default function Payments() {
 
   const filtered = statusFilter ? payments.filter((p) => p.status === statusFilter) : payments;
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
-  const methodsLoading = loading && methods.length === 0;
+  const methodsPages = Math.max(1, Math.ceil(methodsCount / PAGE_SIZE));
+  const methodsLoading = loading && methods.length === 0 && methodsCount === 0;
 
   return (
-    <div className="page animate-fade-up">
-      <header className="page-head">
+    <div className="app-page animate-fade-up">
+      <header className="app-page-head">
         <div>
           <h1>Pagos</h1>
-          <p className="page-sub">Tarjetas, PayPal y pagos centralizados a servicios</p>
+          <p className="app-sub">Tarjetas, PayPal y pagos centralizados a servicios</p>
         </div>
-        <div className="page-actions">
+        <div className="app-actions">
           <Button variant="ghost" onClick={() => openMethod()}>
             <Plus size={16} aria-hidden="true" /> Método
           </Button>
@@ -165,11 +183,11 @@ export default function Payments() {
 
       <section aria-label="Métodos de pago">
         {methodsLoading ? (
-          <div className="nb-card"><PanelLoader text="Cargando métodos de pago…" /></div>
+          <div className="lb-panel"><PanelLoader text="Cargando métodos de pago…" /></div>
         ) : (
           <div className="card-grid">
             {methods.map((m, i) => (
-              <article key={m.id} className="nb-card nb-card--interactive method-card animate-fade-up" style={{ '--i': i }}>
+              <article key={m.id} className="lb-panel method-card animate-fade-up" style={{ '--i': i }}>
                 <span className={`tile ${methodTone[m.method_type] || 'tile--violet'}`} aria-hidden="true">
                   <CreditCard size={19} />
                 </span>
@@ -205,7 +223,7 @@ export default function Payments() {
               </article>
             ))}
             {methods.length === 0 && (
-              <div className="nb-card" style={{ gridColumn: '1 / -1' }}>
+              <div className="lb-panel" style={{ gridColumn: '1 / -1' }}>
                 <EmptyState
                   icon={CreditCard}
                   title="Sin métodos de pago"
@@ -220,21 +238,27 @@ export default function Payments() {
             )}
           </div>
         )}
+        <Pager
+          className="app-pager--standalone"
+          page={methodsPage}
+          pages={methodsPages}
+          count={methodsCount}
+          onPage={setMethodsPage}
+          itemLabel="métodos"
+        />
       </section>
 
-      <div className="segmented" role="group" aria-label="Filtrar pagos por estado">
-        {[['', 'Todos'], ['pending', 'Pendientes'], ['completed', 'Completados'], ['failed', 'Fallidos']].map(([v, label]) => (
-          <button
-            key={v}
-            type="button"
-            onClick={() => { setStatusFilter(v); setPage(1); }}
-            aria-pressed={statusFilter === v}
-            className="seg-btn"
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        ariaLabel="Filtrar pagos por estado"
+        value={statusFilter}
+        onChange={(v) => { setStatusFilter(v); setPage(1); }}
+        options={[
+          { value: '', label: 'Todos' },
+          { value: 'pending', label: 'Pendientes' },
+          { value: 'completed', label: 'Completados' },
+          { value: 'failed', label: 'Fallidos' },
+        ]}
+      />
 
       <div className="panel">
         {loading && payments.length === 0 ? (
@@ -245,7 +269,7 @@ export default function Payments() {
           <>
           <p className="table-hint">Desliza horizontalmente para ver todas las columnas →</p>
           <div className="table-wrap">
-            <table className="table" style={{ minWidth: 780 }}>
+            <table className="table" style={{ minWidth: 700 }}>
               <caption className="sr-only">Listado de pagos</caption>
               <thead>
                 <tr>
@@ -270,7 +294,7 @@ export default function Payments() {
                       <td className="cell-truncate" title={p.description || p.service_name}>{p.description || p.service_name || '—'}</td>
                       <td className="cell-muted">{p.payment_method_name}</td>
                       <td className="cell-num" style={{ fontWeight: 800 }}>
-                        {fmt(p.amount)} <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--nb-muted-ink)' }}>{p.currency}</span>
+                        {fmt(p.amount)} <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--lb-muted)' }}>{p.currency}</span>
                       </td>
                       <td>
                         <Badge tone={tone}>
@@ -334,7 +358,7 @@ export default function Payments() {
             Usar como método por defecto
           </label>
           {error && <p className="form-error" role="alert">{error}</p>}
-          <div className="modal__actions">
+          <div className="app-modal__actions">
             <Button variant="ghost" onClick={() => setMethodModal(false)}>Cancelar</Button>
             <Button type="submit" loading={saving}>{methodForm.id ? 'Guardar' : 'Crear'}</Button>
           </div>
@@ -346,7 +370,7 @@ export default function Payments() {
           <Field label="Método">
             <Select value={payForm.payment_method} onChange={(e) => setPayForm({ ...payForm, payment_method: e.target.value })} required>
               <option value="">Selecciona…</option>
-              {methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              {(allMethods.length ? allMethods : methods).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </Select>
           </Field>
           <Field label="Servicio" hint="Opcional">
@@ -369,7 +393,7 @@ export default function Payments() {
             <Input value={payForm.description} onChange={(e) => setPayForm({ ...payForm, description: e.target.value })} placeholder="ej. Pago manual" />
           </Field>
           {error && <p className="form-error" role="alert">{error}</p>}
-          <div className="modal__actions">
+          <div className="app-modal__actions">
             <Button variant="ghost" onClick={() => setPayModal(false)}>Cancelar</Button>
             <Button type="submit" loading={saving}>Crear pago</Button>
           </div>

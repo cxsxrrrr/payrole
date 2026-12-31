@@ -3,6 +3,7 @@ import api, { errorMessage, getCached, isCanceled } from '../api/axios';
 import { RateLinesChart } from '../components/charts';
 import { Button, Field, Input, Modal, EmptyState, PanelLoader, Pager } from '../components/ui';
 import { useToast } from '../components/toast-context';
+import useAutoRefresh from '../hooks/useAutoRefresh';
 import useReducedMotion from '../hooks/useReducedMotion';
 import { CalendarDays, Save, Landmark, RefreshCw, Pencil, Trash2, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 
@@ -99,6 +100,10 @@ export default function Exchanges() {
     loadSuggest();
   }, [load, loadSuggest]);
 
+  useAutoRefresh(() => {
+    load(true);
+  }, 45000);
+
   const existingToday = useMemo(
     () => rows.find((r) => r.date === new Date().toISOString().slice(0, 10)),
     [rows]
@@ -175,17 +180,17 @@ export default function Exchanges() {
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
 
   return (
-    <div className="page animate-fade-up">
-      <header className="page-head">
+    <div className="app-page animate-fade-up">
+      <header className="app-page-head">
         <div>
           <h1>Cambios de moneda</h1>
-          <p className="page-sub">
+          <p className="app-sub">
             Control diario · <span className="highlight">BCV dólar</span>{' '}
             <span className="highlight highlight--pink">BCV euro</span> y{' '}
             <span className="highlight highlight--mint">Binance P2P USDT→Bs (venta)</span>
           </p>
         </div>
-        <div className="page-actions">
+        <div className="app-actions">
           <Button variant="ghost" onClick={() => { setSuggesting(true); loadSuggest(true); }} loading={suggesting}>
             <RefreshCw size={15} aria-hidden="true" />
             Sugerir del día
@@ -194,7 +199,7 @@ export default function Exchanges() {
       </header>
 
       <section
-        className={`nb-card nb-card--primary ${savedFlash ? 'pay-flash' : ''}`}
+        className={`lb-panel ${savedFlash ? 'pay-flash' : ''}`}
         aria-labelledby="today-title"
       >
         <div className="card-head">
@@ -270,7 +275,7 @@ export default function Exchanges() {
         </form>
       </section>
 
-      <section className="nb-card" aria-labelledby="evo-title">
+      <section className="lb-panel" aria-labelledby="evo-title">
         <div className="card-head">
           <h2 id="evo-title">Evolución (últimos 30 días)</h2>
           <span className="section-label">Bs por unidad</span>
@@ -302,7 +307,7 @@ export default function Exchanges() {
           <>
           <p className="table-hint">Desliza horizontalmente para ver todas las columnas →</p>
           <div className="table-wrap">
-            <table className="table" style={{ minWidth: 780 }}>
+            <table className="table" style={{ minWidth: 720 }}>
               <caption className="sr-only">Histórico diario de tasas de cambio</caption>
               <thead>
                 <tr>
@@ -383,7 +388,7 @@ export default function Exchanges() {
             <Input value={editForm.notes} onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} />
           </Field>
           {error && <p className="form-error" role="alert">{error}</p>}
-          <div className="modal__actions">
+          <div className="app-modal__actions">
             <Button variant="ghost" onClick={() => setEditFormOpen(false)}>Cancelar</Button>
             <Button type="submit" loading={editSaving}>Guardar</Button>
           </div>

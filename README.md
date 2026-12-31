@@ -1,13 +1,13 @@
 # Payrole
 
-Sistema personal para gestionar pagos entrantes y salientes, expensas, servicios, cambios de moneda (crypto ↔ bolívares), pagos con tarjeta/PayPal, gráficas de flujo de dinero y recordatorios.
+Sistema personal para gestionar pagos entrantes y salientes, expensas, servicios, cambios de moneda (crypto ↔ bolívares), pagos con tarjeta/PayPal, gastos compartidos, gráficas de flujo de dinero y recordatorios.
 
 ## Estructura
 
 ```
 payrole/
 ├── PRODUCT.md          # Contexto de producto (impeccable)
-├── DESIGN.md           # Sistema de diseño (neobrutalista, skill neobrutalist-web)
+├── DESIGN.md           # Sistema de diseño (Liquid Brutal · Calma + paleta retro)
 ├── backend/            # Django 5 + Django REST Framework
 │   ├── accounts/       # Usuarios (email, registro, password) + cuentas/billeteras
 │   ├── transactions/   # Ingresos/gastos + categorías
@@ -15,10 +15,13 @@ payrole/
 │   ├── exchanges/      # Pares, tasas (Binance live) + operaciones
 │   ├── payments/       # Métodos (tarjeta/PayPal) + pagos procesados
 │   ├── reminders/      # Recordatorios (auto-generados + CRUD)
-│   └── dashboard/      # Resumen, flujo mensual, próximos pagos
-└── frontend/           # React 19 + Vite 8 + CSS neobrutalista propio (Lexend local) + Recharts
-    ├── src/index.css   # tokens --nb-* y componentes (sin Tailwind)
-    └── src/pages/      # auth, Dashboard, Transactions, Services, Exchanges, Payments, Reminders, Accounts
+│   ├── splits/         # Gastos compartidos estilo Splitwise (grupos, repartos, liquidaciones)
+│   └── dashboard/      # Resumen, flujo mensual, próximos pagos, calendario
+└── frontend/           # React 19 + Vite 8 + Liquid Brutal (Calma + paleta retro, Lexend local) + SVG propio
+    ├── src/styles/     # CSS de la skill Liquid Brutal (base, calma, desktop, retro)
+    ├── src/lib/        # liquid-brutal.js (gota, vidrio, segmentados, diálogos)
+    ├── src/index.css   # capa de app sobre tokens --lb-* (sin Tailwind)
+    └── src/pages/      # auth, Dashboard, Transactions, Services, Exchanges, Payments, Reminders, Accounts, Calendar, Splits
 ```
 
 ## Requisitos
@@ -90,8 +93,9 @@ cd frontend && npm run build        # verificación de compilación
 | Servicios | CRUD + ciclo de facturación + "Pagar ahora" (procesa pago, crea gasto, adelanta la fecha, marca recordatorios) |
 | Cambios | Control diario (12:00 Caracas): BCV dólar, BCV euro y Binance P2P USDT→Bs (venta). Captura sugerida (scrap BCV + P2P con filtro de anuncios), mediana P2P, gráfico 30 días e histórico con variaciones |
 | Pagos | Métodos de pago (tarjeta/PayPal) + pagos centralizados con procesamiento simulado |
-| Recordatorios | Auto-generados por servicios activos + CRUD + dismiss/snooze |
-| Dashboard | Balances por moneda, flujo mensual (6 meses), próximos vencimientos con botón "Pagar", movimientos recientes |
+| Recordatorios | Auto-generados por servicios activos + CRUD + dismiss/snooze + envío por email |
+| Gastos compartidos | Grupos con miembros, gastos repartidos en partes iguales / montos exactos / porcentajes / partes, saldos por miembro, sugerencias de liquidación y pagos entre miembros (API `/api/splits/…`) |
+| Dashboard | Hero con balance total / flujo neto, balance histórico, balances por moneda, flujo mensual (6 meses), próximos vencimientos con botón "Pagar", movimientos recientes y accesos rápidos |
 
 ## Recordatorios por email (Resend)
 
@@ -116,18 +120,28 @@ Endpoint: `GET /api/dashboard/calendar/?month=YYYY-MM`.
 ## Rendimiento
 
 **Frontend**
+- **Liquid Brutal (Calma + paleta retro)** de la skill `liquid-brutal`: variables `--lb-*`, `html[data-lb-estilo="calma"][data-lb-paleta="retro"][data-lb-theme="light|dark"]`, `body.lb`; CSS base → calma → desktop → retro copiados a `src/styles/` y comportamiento en `src/lib/liquid-brutal.js`. Shell de escritorio con sidebar y topbar de vidrio, app móvil con prisma, pager de saldos, acciones redondas, tabbar flotante con gota y hoja «Más»; botones líquidos, segmentados con gota viajera y foco visible.
+- Tema claro/oscuro (oscuro por defecto, guardado en `payrole-theme`), botón de privacidad que difumina importes (`lb-hidden-amounts`) y contraste AA verificado en ambos temas con texto y SVG.
 - Gráficas SVG propias (`src/components/charts.jsx`, sin Recharts): ~100 KB gzip menos de JS y carga inicial del dashboard un ~43 % más ligera.
 - Caché en memoria para GET (`getCached` en `src/api/axios.js`): deduplica peticiones en vuelo, TTL de 10–60 s y se invalida automáticamente con cualquier mutación (POST/PATCH/DELETE).
+- **Revalidación automática** (`useAutoRefresh`): dashboard, transacciones, servicios, cambios, pagos, recordatorios, cuentas y calendario se refrescan cada 30–45 s y al volver a la pestaña/enfocar/recuperar red; se pausa con diálogos abiertos. El dashboard muestra "Actualizado HH:MM · se actualiza solo".
+- **Catálogos completos**: `getAllCached` recorre páginas (`page_size=100`) para que los selects de cuentas, categorías, métodos y servicios nunca se corten en 10; métodos de pago tienen paginador propio.
 - Búsqueda de transacciones con debounce (300 ms) y peticiones cancelables (`AbortSignal`); guardas contra respuestas fuera de orden.
 - Chunks vendor separados (`vendor-react`, `vendor-clerk`, `vendor-http`) para cachear entre despliegues; prefetch en reposo de las rutas lazy y `preconnect` a la API.
+- **Accesibilidad**: foco visible y contraste AA auditado en ambos temas (0 fallos a 1440/1024/768/390/360 px), modales y hoja «Más» con `inert`/`aria-labelledby`/trampa de foco y retorno de foco, botones e inputs de ≥40 px, cabeceras móviles a ancho completo, movimiento reducido respetado y calendario con tope de 3 eventos/día + "+N más".
+- **Gastos compartidos**: páginas `/splits` y `/splits/:groupId` con resumen global por moneda, CRUD de grupos y miembros, gastos con vista previa del reparto y validación, sugerencias de liquidación y pagos entre miembros; enlazado en sidebar, hoja «Más» y rutas lazy.
 
 **Backend**
 - `DashboardSummaryView` y `CalendarEventsView` sin N+1: agregados agrupados en SQL (flujo mensual en 1 consulta), totales pendientes por cuenta en 1 consulta y filtros de fecha en base de datos. El resumen del dashboard se resuelve en ~10 consultas constantes.
+- Paginación estándar con `page_size` opcional (máx. 100) y orden determinista con desempate por `id` en todos los listados (evita duplicados/faltantes al paginar con fechas repetidas).
 - Índices compuestos en transacciones, cuentas, servicios, pagos, recordatorios y tasas (ver migraciones nuevas; ejecutar `python manage.py migrate` al desplegar).
+- App `splits` con reparto en centavos (sin perder unidades), agregados por grupo/moneda y suite de pruebas propia (13 tests nuevos; 48 en total).
 - Caché de APIs externas (dolarapi 10 min, Binance P2P 5 min, ticker 30 s) con `requests.Session`; `suggest` hace un solo fetch externo por petición.
 - `GZipMiddleware`, conexiones persistentes (`CONN_MAX_AGE`), SQLite en modo WAL + `synchronous=NORMAL`, y renderer JSON únicamente en producción.
 - Procesos por lotes en recordatorios (`bulk_create`) y operaciones contables atómicas (`transaction.atomic`).
 - Caché configurable: `CACHE_URL=redis://…` usa Redis; si no, LocMem.
+
+**Estudio de producto:** [`docs/ESTUDIO_FINANZAS.md`](docs/ESTUDIO_FINANZAS.md) — diagnóstico y roadmap priorizado (ledger de partida doble, transferencias, presupuestos, tarjetas/deudas, importación CSV, reportes, PWA, etc.).
 
 ## Notas
 

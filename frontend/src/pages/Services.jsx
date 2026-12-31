@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import api, { errorMessage, getCached } from '../api/axios';
-import { Badge, Button, EmptyState, Field, Input, Modal, PageLoader, Select, Textarea, Pager } from '../components/ui';
+import api, { errorMessage, getAllCached, getCached } from '../api/axios';
+import { Badge, Button, EmptyState, Field, Input, Modal, PageLoader, Select, Textarea, Pager, Segmented } from '../components/ui';
 import { useToast } from '../components/toast-context';
+import useAutoRefresh from '../hooks/useAutoRefresh';
 import { Plus, Wallet, Pencil, Trash2, Banknote, Pause, Play, Check } from 'lucide-react';
 
 function fmt(v) {
@@ -44,17 +45,17 @@ export default function Services() {
   const reqRef = useRef(0);
 
   const load = useCallback(
-    (p = page) => {
+    (p = page, force = false) => {
       const reqId = ++reqRef.current;
       return Promise.all([
-        getCached('/services/services/', { params: { page: p, status: filter || undefined } }, { ttl: 10000 }),
-        getCached('/payments/payment-methods/', {}, { ttl: 60000 }),
+        getCached('/services/services/', { params: { page: p, status: filter || undefined } }, { ttl: 10000, force }),
+        getAllCached('/payments/payment-methods/', {}, { ttl: 60000, force }),
       ])
-        .then(([listRes, methodsRes]) => {
+        .then(([listRes, methodsList]) => {
           if (reqId !== reqRef.current) return;
           setList(listRes.data.results || listRes.data);
           setCount(listRes.data.count ?? listRes.data.length);
-          setMethods(methodsRes.data.results || methodsRes.data);
+          setMethods(methodsList);
         })
         .catch((err) => {
           if (reqId === reqRef.current) notify(errorMessage(err), 'danger');
@@ -69,6 +70,10 @@ export default function Services() {
   useEffect(() => {
     load(page);
   }, [page, filter, load]);
+
+  useAutoRefresh(() => {
+    load(page, true);
+  }, 45000);
 
   const openCreate = () => {
     setForm({ ...emptyForm, next_payment_date: new Date().toISOString().slice(0, 10) });
@@ -147,35 +152,33 @@ export default function Services() {
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
 
   return (
-    <div className="page animate-fade-up">
-      <header className="page-head">
+    <div className="app-page animate-fade-up">
+      <header className="app-page-head">
         <div>
           <h1>Servicios</h1>
-          <p className="page-sub">
+          <p className="app-sub">
             {activeCount} activos · gasto mensual aprox.{' '}
             <span className="highlight">${fmt(total)}</span>
           </p>
         </div>
-        <div className="page-actions">
+        <div className="app-actions">
           <Button variant="primary" onClick={openCreate}>
             <Plus size={16} aria-hidden="true" /> Añadir servicio
           </Button>
         </div>
       </header>
 
-      <div className="segmented" role="group" aria-label="Filtrar servicios por estado">
-        {[['', 'Todos'], ['active', 'Activos'], ['paused', 'Pausados'], ['cancelled', 'Cancelados']].map(([v, label]) => (
-          <button
-            key={v}
-            type="button"
-            onClick={() => { setFilter(v); setPage(1); }}
-            aria-pressed={filter === v}
-            className="seg-btn"
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        ariaLabel="Filtrar servicios por estado"
+        value={filter}
+        onChange={(v) => { setFilter(v); setPage(1); }}
+        options={[
+          { value: '', label: 'Todos' },
+          { value: 'active', label: 'Activos' },
+          { value: 'paused', label: 'Pausados' },
+          { value: 'cancelled', label: 'Cancelados' },
+        ]}
+      />
 
       {loading && list.length === 0 ? (
         <PageLoader text="Cargando servicios…" />
@@ -188,7 +191,7 @@ export default function Services() {
               return (
                 <article
                   key={s.id}
-                  className={`nb-card nb-card--interactive entity-card animate-fade-up ${flash ? 'pay-flash' : ''}`}
+                  className={`lb-panel entity-card animate-fade-up ${flash ? 'pay-flash' : ''}`}
                   style={{ '--i': i }}
                 >
                   <div className="entity-card__top">
@@ -265,7 +268,7 @@ export default function Services() {
               );
             })}
             {list.length === 0 && (
-              <div className="nb-card" style={{ gridColumn: '1 / -1' }}>
+              <div className="lb-panel" style={{ gridColumn: '1 / -1' }}>
                 <EmptyState
                   icon={Wallet}
                   title={filter ? 'Sin resultados' : 'Sin servicios'}
@@ -318,7 +321,7 @@ export default function Services() {
             </Select>
           </Field>
           {error && <p className="form-error" role="alert">{error}</p>}
-          <div className="modal__actions">
+          <div className="app-modal__actions">
             <Button variant="ghost" onClick={() => setModal(false)}>Cancelar</Button>
             <Button type="submit" loading={saving}>{form.id ? 'Guardar' : 'Crear'}</Button>
           </div>

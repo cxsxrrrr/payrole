@@ -1,36 +1,41 @@
----
+﻿---
 name: Payrole
-description: Consola de finanzas personales — neobrutalismo: fondo crema, bloques planos saturados, bordes negros gruesos, sombras duras sin blur y una sola tipografía variable.
+description: Consola de finanzas personales con Liquid Brutal (Calma + paleta retro): tinta abajo, vidrio arriba, papel oscuro o claro, vidrio solo en controles y superficies flotantes.
 colors:
-  bg: "#FFF9E3"
-  surface: "#FFFFFF"
-  ink: "#000000"
-  primary: "#FFE11A"
-  income: "#7DF0B4"
-  outflow: "#FF4B2B"
-  accent: "#FF6FB1"
-  accent-2: "#C7A6FF"
-  lime: "#C8F02E"
-  night-bg: "#14121F"
-  night-surface: "#211E33"
-  night-ink: "#FFFFFF"
+  ink-dark: "#F5F5F0"
+  paper-dark: "#000000"
+  sheet-dark: "#151515"
+  muted-dark: "#B5B5AD"
+  ink-light: "#000000"
+  paper-light: "#F2F1EA"
+  sheet-light: "#FFFFFF"
+  muted-light: "#50504A"
+  night: "#000000"
+  cobalt-cyan: "#92FCF8"
+  pink-red: "#FC0001"
+  lemon-yellow: "#FCD800"
+  mint-green: "#1EFC70"
+  pos-dark: "#1EFC70"
+  neg-dark: "#FF5C5C"
+  pos-light: "#006B2D"
+  neg-light: "#B80000"
 typography:
   family:
-    fontFamily: "'Lexend', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif"
-    weights: "400–900 (variable, autoalojada)"
+    fontFamily: "'Lexend', system-ui, -apple-system, sans-serif"
+    weights: "400-900 (variable, autoalojada en public/fonts/lexend-var.woff2)"
   display:
-    fontWeight: 900
-    letterSpacing: "-0.035em"
-    lineHeight: "1.05"
+    fontWeight: 600
+    letterSpacing: "0"
+    lineHeight: "1.2"
   body:
     fontWeight: 400
     fontSize: "16px"
-    lineHeight: "1.6"
+    lineHeight: "1.55"
 rounded:
-  card: "22px"
-  field: "14px"
-  chip: "12px"
-  pill: "999px"
+  paper: "22px (16px en paneles dentro del shell de escritorio)"
+  control: "999px (cápsula)"
+  glass: "999px / 24-34px en hojas"
+  tile: "12-22px"
 spacing:
   xs: "4px"
   sm: "8px"
@@ -38,173 +43,231 @@ spacing:
   lg: "24px"
   section: "32px"
 components:
-  button-primary:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.ink}"
-    border: "3px solid #000000"
+  button:
+    border: "1.5px solid var(--lb-edge)"
     borderRadius: "999px"
-    boxShadow: "6px 6px 0 #000000"
-    minHeight: "44px"
-  card:
-    backgroundColor: "{colors.surface}"
-    border: "3px solid #000000"
-    borderRadius: "22px"
-    boxShadow: "6px 6px 0 #000000"
+    minHeight: "48px (40px en --sm)"
+    shadow: "sombra dura 4px con color de acento (--_cast)"
+  panel:
+    backgroundColor: "var(--lb-sheet)"
+    border: "1.5px solid var(--lb-edge)"
+    borderRadius: "22px (16px en shell de escritorio)"
   input:
-    backgroundColor: "{colors.surface}"
-    border: "2.5px solid #000000"
-    borderRadius: "14px"
-    boxShadow: "3px 3px 0 #000000"
-    minHeight: "46px"
+    backgroundColor: "var(--lb-sheet)"
+    border: "1.5px solid var(--lb-edge)"
+    borderRadius: "22px"
+    minHeight: "48px"
 ---
 
-# Design System: Payrole
+# Design System: Payrole — Liquid Brutal
 
 ## Overview
 
-**Estrella polar: "El libro de cuentas brutal".**
+**Estrella polar: "Tinta abajo, vidrio arriba".**
 
-Payrole es una consola de finanzas personales con estética **neobrutalista**: fondo crema (#FFF9E3), paneles blancos con borde negro de 3 px y sombra dura desplazada (sin blur), esquinas muy redondeadas y acentos planos saturados que codifican significado. Los datos mandan: los importes son tabulares y legibles de un vistazo, pero la interfaz tiene personalidad de cartel impreso, con pegatinas, píldoras y titulares enormes.
+Payrole usa **Liquid Brutal** en estilo **Calma** y paleta **retro** (cian, verde,
+amarillo y rojo sobre negro). El contenido vive en **papel** opaco (paneles,
+tarjetas, tablas) con bordes finos y esquinas muy redondeadas; los **controles y
+capas flotantes** (botones, segmentados, barra superior de escritorio, topbar
+móvil, tabbar inferior y hojas modales) son **vidrio** con brillo especular,
+sombra dura de color y microinteracciones líquidas (gota al pulsar, muelle al
+soltar). La tipografía es una sola familia variable local, **Lexend**, que
+sustituye a Work Sans para no depender de Google Fonts.
 
-La base es el framework `neobrutal.css` de la skill **neobrutalist-web**, adaptado a una app React (sidebar, tablas, modales, gráficas). Sin Tailwind, sin gradientes, sin `backdrop-filter`, sin sombras difusas. Un único archivo CSS (`src/index.css`) y una única fuente variable autoalojada (`public/fonts/lexend-var.woff2`, 18,8 KB).
+La base son los CSS/JS oficiales de la skill `liquid-brutal`, copiados en
+`frontend/src/styles/` y `frontend/src/lib/liquid-brutal.js`, cargados en este
+orden: **base → calma → desktop → retro** y después la capa propia
+`src/index.css`. El tema se controla con atributos en `<html>`:
 
-**Características clave:**
-- Tinta única (`#000000`) para texto, bordes, sombras e iconos. El texto secundario es tinta al 68 % (≥ 7:1 sobre crema).
-- Un color protagonista (`--nb-primary` amarillo) para acción y foco; acentos planos solo en tarjetas pequeñas, badges, iconos y pegatinas.
-- Semántica de color fija: **menta = dinero que entra**, **rojo = dinero que sale / vencido**, **amarillo = primario / pendiente / atención**, **lila = servicios / marca**, **rosa = pagos / PayPal**.
-- Interacción física "de pulsar": hover desplaza la mitad de la sombra, active la elimina.
-- Movimiento solo con `transform`, `opacity` y `background-color`; todo respeta `prefers-reduced-motion`.
+```html
+<html lang="es" data-lb-estilo="calma" data-lb-paleta="retro" data-lb-theme="dark|light">
+<body class="lb">
+```
 
-## Colors
+## Principios
 
-Solo se personalizan las variables `--nb-*` en `:root` (`frontend/src/index.css`).
+- **Papel = contenido; vidrio = controles y flotantes.** Nada de vidrio dentro de
+  vidrio; los modales son hojas de vidrio con contenido en papel.
+- **Máximo ~8 superficies de vidrio visibles** a la vez. Los grupos de iconos
+  comparten un solo vidrio (`.lb-cluster`).
+- **Contraste AA en ambos temas.** Texto principal tinta sobre papel/hoja;
+  secundario `--lb-muted` (oscuro `#B5B5AD`, claro `#50504A`); acentos solo como
+  relleno con texto negro (`#000`) o como trazo/estado.
+- **Semántica de color estable:** verde/menta = dinero que entra o positivo;
+  rojo/rosa = dinero que sale, vencido o destructivo; amarillo = foco, selección y
+  atención; cian = marca, servicios y datos; noche (`#000`) = tinta fija sobre
+  rellenos claros.
+- **Movimiento con propósito:** muelle (`--lb-jelly`) y deslizamiento
+  (`--lb-glide`) en botones, gotas y hojas; sin rebotes de sombra; todo se anula
+  o acorta con `prefers-reduced-motion` y el vidrio se vuelve sólido con
+  `prefers-reduced-transparency` / `prefers-contrast: more` (`data-lb-solid`).
+- **Sin Tailwind ni UI kits:** CSS propio sobre tokens `--lb-*`, React 19 + Vite.
 
-### Base
-- **Crema (`--nb-bg` #FFF9E3):** fondo de página. Nunca grises intermedios.
-- **Blanco (`--nb-surface` #FFFFFF):** tarjetas, paneles, inputs, sidebar.
-- **Tinta (`--nb-ink` #000000):** texto, bordes, sombras duras, contorno de foco.
-- **Tinta suave (`rgba(0,0,0,.68)`):** texto secundario, hints y metadatos (contraste ≥ 7:1 sobre crema).
+## Tokens y temas
 
-### Acentos (siempre con texto negro encima, contraste ≥ 6:1)
-- **Amarillo (`--nb-primary` #FFE11A):** CTA primaria, nav activo, foco, tarjeta "Balance total", panel "Registro de hoy".
-- **Menta (`--nb-accent-3` #7DF0B4):** ingresos, pagos correctos, estados completados, acción "Pagar/Hecho".
-- **Rojo (`--nb-hot` #FF4B2B):** gastos, vencidos, errores, eliminar, "Gastos" del dashboard.
-- **Lila (`--nb-accent-2` #C7A6FF):** flujo neto, servicios, calendario (servicios), foco exterior.
-- **Rosa (`--nb-accent` #FF6FB1):** pagos, PayPal, recordatorios por email.
-- **Lima (`--nb-lime` #C8F02E):** solo destello intermedio del `pay-flash`.
+La paleta retro define los pigmentos y los semánticos en
+`src/styles/liquid-brutal-retro.css` (cargado al final):
 
-### Tema oscuro ("night")
-Se activa con `data-theme="dark"` en `<html>`: por defecto sigue a `prefers-color-scheme` y el botón de tema (`ThemeToggle` en sidebar, header móvil, drawer y auth) guarda la elección manual en `localStorage` (`payrole-theme`). Un script inline en `index.html` fija el atributo antes del primer pintado (sin destello) y actualiza `meta[name="theme-color"]`.
+| Token | Oscuro | Claro |
+|---|---|---|
+| `--lb-paper` (fondo) | `#000000` | `#F2F1EA` |
+| `--lb-sheet` (contenido) | `#151515` | `#FFFFFF` |
+| `--lb-ink` (texto/líneas) | `#F5F5F0` | `#000000` |
+| `--lb-muted` (secundario) | `#B5B5AD` | `#50504A` |
+| `--lb-edge` (borde de controles) | `rgb(255 255 255 / .32)` | `rgb(0 0 0 / .36)` |
+| `--lb-cobalt` (cian) | `#92FCF8` | `#92FCF8` |
+| `--lb-pink` (rojo) | `#FC0001` | `#FC0001` |
+| `--lb-lemon` (amarillo) | `#FCD800` | `#FCD800` |
+| `--lb-mint` (verde) | `#1EFC70` | `#1EFC70` |
+| `--lb-pos` / `--lb-neg` | `#1EFC70` / `#FF5C5C` | `#006B2D` / `#B80000` |
 
-- **Fondo `#14121F`**, **superficie `#211E33`**, **tinta `#FFFFFF`**: en oscuro los bordes y sombras duras pasan a blanco puro; el resto de reglas neobrutalistas no cambia (sin blur, sin gradientes, mismos radios y grosores).
-- **Acentos iguales en significado, ligeramente más vivos**: amarillo `#FFE11A`, menta `#4CE6A0`, rojo `#FF4B2B`, lila `#A98BFF`, rosa `#FF6FB1`, lima `#C8F02E`. **El texto sobre cualquier superficie coloreada sigue siendo negro** (`--nb-on-primary: #000`), garantizando contraste ≥ 6:1.
-- **Texto secundario** `rgba(255,255,255,.72)` (≥ 7:1 sobre superficie); líneas suaves `rgba(255,255,255,.14)`; placeholder blanco 55 %.
-- **Estados**: hover de tablas con tinte amarillo translúcido, "hoy" en calendario con tinte lila, flash de pago en verdes oscuros para mantener texto blanco legible; botón `--dark` sobre la tarjeta amarilla usa fondo `#0D0B15` con texto blanco.
-- **Gráficas**: líneas más claras (`--chart-usd #C4B5FD`, `--chart-eur #FF7A93`, `--chart-usdt #4CE6A0`), rejilla y ejes en blanco translúcido; las áreas mantienen relleno menta/rojo con contorno negro.
-- **Clerk**: `clerkDarkTheme` replica la misma paleta (tarjeta `#211E33`, borde y sombra blanca, inputs `#14121F`, botón amarillo con texto negro).
+Los cuatro pigmentos se usan como **rellenos con texto negro** (el rojo va casi
+opaco para superar 4,5:1 según `scripts/contraste.py` de la skill). Los botones
+líquidos usan variables internas: `--_tint` (vidrio coloreado), `--_text`,
+`--_tide`/`--_tide-text` (marea al hover/foco), `--_cast` (sombra dura) y
+`--lb-cast` (desplazamiento). La capa de app añade `--app-chart-*` para las
+gráficas SVG y alias `--chart-*`.
 
-### Reglas con nombre
-**Regla de la dirección.** Menta siempre significa dinero que entra; rojo siempre significa dinero que sale o alerta. Nunca como decoración.
-**Regla de la tinta única.** Bordes y sombras son negros puros en claro y blancos puros en oscuro; prohibido el gris suave o el blur.
-**Regla del texto negro sobre color.** Cualquier superficie coloreada (botones, badges, tarjetas, toast, chips) lleva texto negro en ambos temas (`--nb-on-primary`); nunca texto blanco sobre acento.
-**Regla del máximo 3.** En una misma pantalla no conviven más de tres acentos protagonistas además del primario; los colores extra solo aparecen en iconos y badges pequeños.
+El tema por defecto es **oscuro** (Calma); el botón de tema alterna
+`data-lb-theme`, guarda la preferencia en `localStorage` (`payrole-theme`) y
+actualiza `meta[name="theme-color"]`. Un script inline en `index.html` aplica el
+tema antes del primer pintado para evitar parpadeos y Clerk recibe su propia
+variante (`clerkTheme.js`).
 
-## Typography
+## Geometría y tipografía
 
-**Una sola familia:** Lexend variable (400–900), autoalojada en `/fonts/lexend-var.woff2` con `font-display: swap` y `<link rel="preload" … crossorigin>`. Sin Google Fonts remoto.
+- **Papel:** radio `--lb-r-paper` = 22px (16px en paneles dentro del shell de
+  escritorio), borde `--lb-line` = 1.5px, sin sombra en reposo.
+- **Controles:** cápsulas de 999px; botones `min-height: 48px` (40px en `--sm`,
+  62px en `--lg`), inputs y selects 48px; iconos en botones circulares de 40px.
+- **Vidrio:** `blur(14px) saturate(180%)`, velo `rgb(var(--lb-glass-rgb) /
+  var(--lb-glass-alpha))`, brillo interior (`--lb-rim`) y sombra dura de 4px
+  (`--lb-cast`, color en `--lb-drop` o `--_cast`).
+- **Títulos:** `h1` 1.55–2.05rem peso 600; `h2` de sección 1.05rem; etiquetas
+  `.lb-label` 0.88rem en `--lb-muted`. Números siempre tabulares
+  (`.numeric` / `font-variant-numeric: tabular-nums`).
 
-- **Display / H1:** 900, `clamp(1.7rem, 2.2vw + .8rem, 2.4rem)`, interlineado 1.05, tracking −0.035em. En auth llega a ~4rem.
-- **H2 de sección:** 800, `clamp(1.35rem, 1.6vw + .7rem, 1.85rem)`.
-- **Cuerpo:** 400–500, 16px/1.6.
-- **Etiquetas / campos / cabeceras de tabla:** 700–800, 10–11px, mayúsculas, tracking 0.08–0.16em.
-- **Números:** `.numeric` + `font-variant-numeric: tabular-nums` en importes, tasas y contadores.
+## Componentes
 
-## Layout
+- **Botones** (`ui.jsx` → `.lb-btn`): variantes mapeadas a `--cobalt` (primario
+  cian), `--mint` (éxito/pagar), `--pink` (peligro), `--lemon` (acento) y vidrio
+  neutro (secundario). Las variantes de color son **vidrio líquido con reflejos
+  y sombra dura del color** (degradados radiales muy sutiles, borde interior
+  coloreado y `--_cast` del pigmento); al hacer hover/foco la marea de color las
+  rellena. Etiqueta obligatoria dentro de `.lb-btn__label`; estados de carga con
+  `lb-spinner` y `aria-busy`. Efecto de luz que sigue al puntero, gota al hacer
+  clic (`.lb-ripple`) y hundimiento elástico al pulsar.
+- **Segmentado** (`Segmented` → `.lb-seg.lb-glass`): radiogroup con gota viajera
+  `.lb-seg__drop`; el JS de Liquid Brutal gestiona clic, flechas y foco; React
+  sincroniza el valor con el evento `lb:change`.
+- **Campos** (`Field`, `Input`, `Select`, `Textarea`): etiqueta pequeña
+  `--lb-muted`, control tipo papel con foco que se eleva y proyecta sombra cian;
+  errores en bloque rojo con texto negro; `checkbox-row` y `split-share-row`
+  como filas táctiles de ≥40px.
+- **Paneles y tablas:** `.lb-panel` / `.panel` (papel), `.lb-sec` para cabeceras
+  de sección, tablas `.table` con cabecera `--lb-muted`, filas con hover sutil,
+  celdas numéricas a la derecha y `.table-wrap` con scroll horizontal + aviso
+  `.table-hint` en pantallas estrechas. Paginador `.app-pager` con botones
+  líquidos circulares de 40px y página actual en amarillo.
+- **Estados:** `.lb-tag` (badges) en neutro/menta/amarillo/rojo/cian; `.tile`
+  para iconos de lista; `.app-empty` para vacíos; `.app-loader` y
+  `.app-panel-loading` con `lb-spinner`; `.delta` para variaciones de tasas;
+  `.pay-flash` como destello tras pagar.
+- **Toasts** (`ToastProvider`): pila `.lb-toasts`, aviso `.lb-toast.lb-glass` con
+  sombra de color según tono (menta/rojo/amarillo), icono, mensaje y cierre de
+  40px; `aria-live="polite"`.
+- **Modales** (`Modal`): hoja de vidrio anclada a la derecha en escritorio y hoja
+  inferior en móvil, con fondo atenuado, `role="dialog"`, `aria-modal`,
+  `aria-labelledby`, bloqueo de scroll, `inert` sobre `#root`, trampa de Tab,
+  cierre con Escape/backdrop y retorno de foco.
+- **Gráficas** (`charts.jsx`): SVG propio sin dependencias; área de flujo
+  ingresos/gastos y líneas de tasas BCV/P2P. Colores por variables
+  (`--chart-*`), tooltip en papel con sombra cian, leyenda y texto alternativo.
+- **Calendario** (`/calendar`): panel `.calendar-shell` de vidrio con reflejos
+  cian/amarillo y sombra dura cian; celdas translúcidas, celda de hoy con velo
+  amarillo, número de hoy en cápsula y eventos `.cal-event` como chips de vidrio
+  tintado por tipo (cian servicio, verde pago, amarillo recordatorio, rojo
+  vencido) con brillo y mini sombra de color.
 
-- **Shell:** sidebar fija de 272px en `md+` (blanco, borde derecho 3px, sticky 100vh) con marca, nav en dos grupos (Panel / Control) y tarjeta de usuario abajo. En móvil: header sticky con logo, botón atrás y botón de menú que abre un drawer lateral con trampa de foco.
-- **Contenido:** columna fluida `max-width: 1400px`, padding 16 → 28 → 32px; páginas en grid de una columna (`minmax(0, 1fr)`), separación 24px.
-- **Dashboard:** stats en 2 columnas (4 desde 1200px); gráfica + vencimientos (`1fr 400px` desde 1200px); balances + movimientos (`400px 1fr`).
-- **Tablas:** dentro de `.panel` con `overflow: hidden`; scroll horizontal interno (`.table-wrap`) y aviso "Desliza…" visible bajo 1200px.
-- **Formularios:** grid de 1 columna; 2 columnas desde 480px; 3 desde 620px.
-- **Calendario:** 7 columnas, `min-width: 640px` con scroll horizontal en móvil.
+## Shell y navegación
 
-## Elevation & Depth
+### Escritorio (≥700px)
 
-Profundidad **gráfica, no tonal**: borde negro + sombra dura desplazada.
-- Tarjetas, paneles, modales, botones, píldoras y filas de lista: `box-shadow: 6px 6px 0 #000` (3px en elementos pequeños).
-- Hover en botones: `translate(3px, 3px)` + sombra de 3px. Active: `translate(6px, 6px)` + sombra 0.
-- Hover en tarjetas interactivas (servicios, cuentas, métodos): `translate(-3px, -3px)` + sombra 9px (solo en dispositivos con hover).
-- Modales: sombra 10px; drawer: borde izquierdo + sombra dura.
-- Prohibido: `blur`, `backdrop-filter`, gradientes, sombras difusas.
+- **Sidebar** de 256px (220px entre 700–1099px) con fondo `--lb-sheet`, marca
+  (icono amarillo con sombra cian), grupos «Panel» y «Control», gota activa
+  amarilla con sombra roja (`.lb-nav__drop`, colocada por el JS), bloque de
+  usuario Clerk y botón de tema. La gota se recoloca al navegar desde cualquier
+  enlace.
+- **Topbar** sticky de vidrio con título de página (`.lb-topbar__title`), botón
+  de privacidad (difumina importes con `.lb-hidden-amounts`), botón de tema y
+  acción primaria **Nuevo gasto** (abre `/transactions?nuevo=gasto`).
+- **Contenido** fluido a todo el ancho disponible con padding de 28px, rejilla
+  de 12 columnas `.lb-grid` (gap 16px) con columnas `.lb-col-4/6/8/12` que
+  colapsan a ancho completo por debajo de 1100px. El botón «Volver» aparece en
+  rutas internas.
+- **Dashboard:** aviso de próximo vencimiento (`.lb-alert`), hero `.lb-hero` con
+  franjas de color, balance total / flujo neto con segmentado y acciones de
+  vidrio (`.lb-acts`), panel de balance histórico con medidor, accesos rápidos
+  `.lb-quicks`, gráfica de flujo, próximos vencimientos con acción Pagar/Visto,
+  movimientos recientes en tabla y balances por moneda.
+- **Resto de páginas:** cabecera con subtítulo y acciones (el `h1` visible queda
+  en la topbar; en móvil y en el detalle de grupo se muestra el título), filtros
+  segmentados, rejillas de tarjetas `.card-grid` / `.entity-card` (servicios,
+  cuentas, métodos, grupos), paneles con tabla y paginador, y modales de
+  formulario. El detalle de grupo (`/splits/:id`) mantiene su `h1` con el nombre
+  del grupo.
 
-## Shapes
+### Móvil (<700px)
 
-- Tarjetas y paneles: 22px. Campos e inputs: 14px. Botones y filtros: píldora completa (999px).
-- Iconos en tiles cuadrados de 40px con radio 12px, borde 2,5px y sombra 2px.
-- Pegatinas estrella (`.nb-star`) en CSS puro con clip-path; solo en auth y estados vacíos.
-- Rotaciones leves (±1–2,5°) reservadas a la maqueta del hero de auth y a estados vacíos decorativos; nunca en datos.
+- Marco `.lb-app` (máx. 430px) con padding lateral de 20px y **prisma** de color
+  al 45% de opacidad detrás de la cabecera; cabecera `.lb-top` con píldora de
+  marca y racimo de vidrio `.lb-cluster` (privacidad + tema).
+- **Tabbar flotante** `.lb-tabbar.lb-glass` con 5 pestañas: Inicio,
+  Movimientos, Calendario, Cuentas y **Más**; gota amarilla arrastrable /
+  deslizante (JS Liquid Brutal) y refracción real en Chromium
+  (`data-lb-refract`). «Más» abre una hoja `<dialog>` de vidrio con Servicios,
+  Cambios, Pagos, Recordatorios, Gastos compartidos, tema, usuario y cierre de
+  sesión.
+- **Dashboard móvil:** pager horizontal de saldos con puntos, tres acciones
+  redondas (Gasto, Ingreso, Cambiar), banner destacado del próximo vencimiento,
+  carrusel «Para ti» (`.lb-rail` / `.lb-tile`), gráfica, actividad reciente,
+  próximos vencimientos y balances por moneda, con nota de actualización y
+  botón Actualizar.
+- **Auth:** prisma de color, titular con píldora cian y subrayado, etiquetas de
+  características, formulario Clerk en tarjeta de papel y marquesina inferior.
 
-## Components
+## Temas y accesibilidad
 
-### Botones
-- `.nb-btn`: 44px mínimo, píldora, borde 3px, sombra 6px, peso 700. Variantes: primario (amarillo), `--mint` (dinero), `--white` (secundario), `--dark` (acción sobre amarillo), `--danger` (rojo), `--sm` (40px, sombra 3px).
-- `.icon-btn`: 40×40, radio 12px, borde 2,5px, sombra 3px; hover amarillo, `--danger` hover rojo.
-- Estado `loading`: spinner CSS + `aria-busy`, botón deshabilitado.
+- **Contraste:** auditoría automática de texto y SVG en todas las rutas con
+  `contrast_fails=0` en oscuro y claro a 1440, 1024, 768, 390 y 360px. Los textos
+  sobre color usan negro; `--lb-muted` mantiene ≥7:1 sobre papel/hoja; los
+  botones líquidos usan los valores validados por `scripts/contraste.py`.
+- **Foco:** anillo de 3px `--lb-ink` con offset; en botones, el foco también
+  dispara la marea de color. Los modales y la hoja «Más» restauran el foco al
+  cerrar.
+- **Movimiento:** `prefers-reduced-motion` reduce duraciones a 1ms, desactiva
+  animaciones de gráficas y gotas; `prefers-reduced-transparency` y
+  `prefers-contrast: more` hacen sólidos vidrio y botones.
+- **Privacidad:** el botón de ojo añade `.lb-hidden-amounts` al shell/app y
+  difumina importes (`.numeric`, `[data-private]`, `.lb-amount`, `.lb-stat`,
+  `.entity-card__price`, `.account-balance`).
+- **Responsive:** sin scroll horizontal de página a 1440/1024/768/390/360; las
+  tablas anchas y el calendario (mín. 640px) se desplazan dentro de su propio
+  contenedor con aviso visible en pantallas estrechas.
 
-### Badges y píldoras
-- `.badge`: texto 11,5px peso 800, borde 2px, fondo plano según tono: emerald(menta), rose(rojo), amber(amarillo), violet(lila), sky(rosa), neutral(blanco).
-- `.nb-pill`: píldora con borde 2,5px y sombra 3px para auth y notas destacadas.
-- `.highlight`: resalta cifras dentro de texto (amarillo por defecto, variantes menta/rosa/lila).
+## Mapa de archivos
 
-### Tarjetas de entidad (servicios, cuentas, métodos)
-- Cabecera: tile de icono + badge de estado. Cuerpo: título, descripción, precio grande tabular, metadatos. Acciones siempre visibles (no ocultas al hover): botón principal + iconos de pausar/editar/eliminar.
-
-### Tablas
-- Cabecera con fondo crema, etiquetas mayúsculas 10,5px y borde inferior 2,5px. Filas separadas por línea suave (10 % tinta) y hover amarillo pálido. Acciones con `.icon-btn` siempre visibles. Estado con badge; importes con `.amount-pill` menta/rojo.
-
-### Formularios
-- `.nb-input`, `.nb-select`, `.nb-textarea`: 46px mínimo, borde 2,5px, sombra 3px, radio 14px, placeholder tinta 58 %. Focus visible: contorno negro + halo lila de 6px.
-- `.form-error`: banner rojo con borde negro y `role="alert"`.
-- Modal: `.modal__dialog` (blanco, borde 3px, sombra 10px, radio 22px, máx. 520/680px), título con `useId`, trampa de foco, Escape cierra, devuelve el foco al disparador.
-
-### Navegación
-- Enlace activo: fondo amarillo, borde negro (blanco en oscuro), sombra 3px, texto negro, `aria-current="page"`.
-- Hover: fondo crema (fondo página en oscuro) + borde tinta.
-- `ThemeToggle`: botón de icono sol/luna (o botón texto "Modo oscuro/claro" en sidebar y drawer) con `aria-pressed`; presente también en la pantalla de auth.
-
-### Movimiento (`.pay-flash`)
-- Al pagar/procesar: fondo salta a menta → lima → vuelve al original (1,1 s). Es el único momento de movimiento "extra" permitido, junto con el marquee de auth.
-
-## Motion
-
-- Entrada de página/tarjetas: `fade-up` 0,42 s con escalonado `--i` (55 ms por elemento), `animation-fill-mode: backwards` para no bloquear hovers.
-- Modal: `pop-in` (escala 0,96 + desplazamiento). Drawer: deslizamiento desde la derecha. Toasts: entrada con rotación leve.
-- Gráficas Recharts: 700 ms; desactivadas si el usuario pide movimiento reducido (`useReducedMotion`).
-- `@media (prefers-reduced-motion: reduce)` desactiva animaciones, transiciones, marquee y scroll suave.
-
-## Accessibility
-
-- Skip link "Saltar al contenido" como primer elemento enfocable.
-- Foco visible global: contorno negro 3px + halo lila; nunca se elimina el outline.
-- Al cambiar de ruta: `document.title` se actualiza, scroll al inicio y foco programático en `<main id="contenido">`.
-- Modal y drawer: `role="dialog"`, `aria-modal`, `aria-labelledby`/`aria-label`, trampa de foco, Escape, bloqueo de scroll y retorno de foco.
-- Iconos decorativos con `aria-hidden`; botones icono con `aria-label` descriptivo (incluye el nombre del elemento).
-- Filtros con `aria-pressed`; paginación con `aria-current="page"`; gráficas con `role="img"` + `aria-label`; barras de progreso con `role="progressbar"` y valores ARIA.
-- Avisos de éxito/error vía toasts con `aria-live="polite"` y `role="status"` (sin `alert()` bloqueante).
-- Objetivos táctiles ≥ 40px (44px en botones principales); contraste AA/AAA con texto negro sobre todos los acentos.
-- Soporte para `forced-colors`.
-
-## Do's and Don'ts
-
-### Do
-- **Sí:** usa tinta negra para todo texto sobre color; fondos planos; bordes y sombras siempre juntos en lo que "flota".
-- **Sí:** mantén las cifras tabulares y alineadas a la derecha en tablas.
-- **Sí:** usa amarillo para la acción principal de cada pantalla y menta/rojo solo con su significado.
-- **Sí:** deja las acciones de fila siempre visibles (teclado y táctil).
-
-### Don't
-- **No:** uses `backdrop-filter`, `filter`, sombras con blur ni gradientes.
-- **No:** introduzcas grises suaves ni más de una familia tipográfica.
-- **No:** ocultes acciones solo al hover (`opacity: 0`).
-- **No:** uses menta o rojo como decoración sin significado.
-- **No:** animes propiedades de layout (`width`, `height`, `top`, `left`); solo `transform`, `opacity` y color.
+- `frontend/src/styles/liquid-brutal*.css` — base, Calma, escritorio y retro de
+  la skill (no editar salvo actualización de la skill).
+- `frontend/src/lib/liquid-brutal.js` — comportamiento (luz, gota, run, seg,
+  sidenav, tabbar, switch, morph, toast, refracción).
+- `frontend/src/index.css` — tokens propios, shell, componentes de app, páginas,
+  auth y ajustes responsive.
+- `frontend/src/components/ui.jsx` — Button, Badge, Field, Input, Select,
+  Textarea, Segmented, Modal, EmptyState, PageLoader, PanelLoader, Pager.
+- `frontend/src/components/Layout.jsx` — shell de escritorio y móvil, hoja Más,
+  privacidad, prefetch y foco de ruta.
+- `frontend/src/components/charts.jsx` — gráficas SVG.
+- `frontend/src/theme.js`, `clerkTheme.js`, `Root.jsx` — tema y Clerk.
+- `frontend/src/pages/*.jsx` — Dashboard, Transactions, Services, Exchanges,
+  Payments, Reminders, Accounts, Calendar, Splits.

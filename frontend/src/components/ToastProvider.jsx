@@ -29,20 +29,20 @@ export default function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="toast-region" aria-live="polite" aria-atomic="false">
+      <div className="lb-toasts app-toasts" aria-live="polite" aria-atomic="false">
         {toasts.map((t) => {
           const Icon = ICONS[t.tone] || CircleCheck;
           return (
-            <div key={t.id} className={`toast toast--${t.tone}`} role="status">
+            <div key={t.id} className={`lb-toast lb-glass app-toast app-toast--${t.tone}`} role="status">
               <Icon size={18} aria-hidden="true" />
-              <span>{t.message}</span>
+              <span className="app-toast__msg">{t.message}</span>
               <button
                 type="button"
-                className="toast__close"
+                className="app-toast__close"
                 onClick={() => dismiss(t.id)}
                 aria-label="Cerrar aviso"
               >
-                <X size={14} aria-hidden="true" />
+                <X size={15} aria-hidden="true" />
               </button>
             </div>
           );

@@ -142,9 +142,65 @@ class QueryEfficiencyTests(APITestCase):
         self.assertTrue({'service', 'payment', 'reminder'}.issubset(kinds), kinds)
         self.assertEqual(res.data['service_month_cost'], 22.0)
 
+    def test_calendar_with_many_events_stays_constant(self):
+        today = timezone.localdate()
+        Service.objects.bulk_create([
+            Service(
+                user=self.user, name=f'Servicio extra {i}', amount=Decimal('1'), currency='USD',
+                billing_cycle='monthly', next_payment_date=today,
+            )
+            for i in range(40)
+        ])
+        with CaptureQueriesContext(connection) as queries:
+            res = self.client.get(reverse('calendar-events'), format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertLessEqual(len(queries), 5, [q['sql'] for q in queries])
+        self.assertGreaterEqual(len(res.data['events']), 42)
+
     def test_process_due_reminders_is_bulk_and_idempotent(self):
         from reminders.services import process_due_reminders
         created = process_due_reminders()
         self.assertEqual(created, 2)
         self.assertEqual(Reminder.objects.filter(service__isnull=False).count(), 2)
         self.assertEqual(process_due_reminders(), 0)
+
+
+class PaginationTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='pager', email='pager@test.com', password='S3gura#123')
+        self.client.force_authenticate(user=self.user)
+        self.account = self.user.accounts.create(name='Banco', account_type='bank', currency='USD', balance=0)
+
+    def test_transactions_pagination_is_stable_with_tied_dates(self):
+        same_date = timezone.now()
+        Transaction.objects.bulk_create([
+            Transaction(
+                user=self.user, account=self.account, transaction_type='expense',
+                amount=Decimal('1'), description=f'Tx {i}', date=same_date, status='completed',
+            )
+            for i in range(25)
+        ])
+        seen = []
+        for page in (1, 2, 3):
+            res = self.client.get(reverse('transaction-list'), {'page': page}, format='json')
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.data['count'], 25)
+            seen.extend(row['id'] for row in res.data['results'])
+        self.assertEqual(len(seen), 25)
+        self.assertEqual(len(set(seen)), 25)
+
+    def test_page_size_param_allows_full_catalogs(self):
+        for i in range(15):
+            self.user.accounts.create(name=f'Cuenta {i}', account_type='cash', currency='USD', balance=0)
+        res = self.client.get(reverse('account-list'), {'page_size': 100}, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['count'], 16)
+        self.assertEqual(len(res.data['results']), 16)
+        # El máximo permitido es 100 (no explota con valores absurdos)
+        res = self.client.get(reverse('account-list'), {'page_size': 5000}, format='json')
+        self.assertEqual(len(res.data['results']), 16)
+
+    def test_dashboard_exposes_generated_at(self):
+        res = self.client.get(reverse('dashboard-summary'), format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('generated_at', res.data)

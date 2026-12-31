@@ -6,8 +6,8 @@ export default function PrivateRoute() {
 
   if (!isLoaded) {
     return (
-      <div className="route-loader" role="status" aria-live="polite">
-        <span className="spinner spinner--lg" aria-hidden="true" />
+      <div className="app-route-loader" role="status" aria-live="polite">
+        <span className="lb-spinner" aria-hidden="true" />
         <span className="sr-only">Comprobando sesión…</span>
       </div>
     );

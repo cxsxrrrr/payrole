@@ -76,19 +76,47 @@ function useWidth(ref, fallback = 640) {
   return width;
 }
 
+function useBoxSize(ref, fallback = 640) {
+  const [size, setSize] = useState({ width: fallback, height: 0 });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      setSize({
+        width: Math.max(240, Math.round(rect.width)),
+        height: Math.max(0, Math.round(rect.height)),
+      });
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', update);
+      return () => window.removeEventListener('resize', update);
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return size;
+}
+
 export const AreaFlowChart = memo(function AreaFlowChart({
   data = [],
   height = 300,
+  fill = false,
   reducedMotion = false,
   ariaLabel = 'Gráfico de flujo de dinero',
 }) {
+  const rootRef = useRef(null);
   const wrapRef = useRef(null);
-  const width = useWidth(wrapRef, 640);
+  const box = useBoxSize(rootRef, 640);
+  const width = box.width;
+  const chartHeight = fill ? Math.max(260, box.height || height) : height;
   const [active, setActive] = useState(null);
 
   const margin = { top: 14, right: 14, bottom: 30, left: 48 };
   const innerW = Math.max(80, width - margin.left - margin.right);
-  const innerH = Math.max(60, height - margin.top - margin.bottom);
+  const innerH = Math.max(60, chartHeight - margin.top - margin.bottom);
   const baseY = margin.top + innerH;
 
   const { max, ticks } = useMemo(() => {
@@ -141,11 +169,11 @@ export const AreaFlowChart = memo(function AreaFlowChart({
   const tooltipLeft = Math.min(Math.max(activeX, 96), Math.max(96, width - 96));
 
   return (
-    <div className="chart-root">
+    <div className="chart-root" ref={rootRef}>
       <div
         ref={wrapRef}
         className="chart-canvas"
-        style={{ height }}
+        style={{ height: chartHeight }}
         role="img"
         aria-label={ariaLabel}
         onPointerMove={handleMove}
@@ -154,7 +182,7 @@ export const AreaFlowChart = memo(function AreaFlowChart({
         onPointerLeave={() => setActive(null)}
       >
         {width > 0 && (
-          <svg width={width} height={height} className="chart-svg" aria-hidden="true">
+          <svg width={width} height={chartHeight} className="chart-svg" aria-hidden="true">
             {ticks.map((tick) => {
               const y = margin.top + innerH * (1 - tick / max);
               return (
@@ -170,7 +198,7 @@ export const AreaFlowChart = memo(function AreaFlowChart({
             {data.map((d, i) => {
               const x = data.length > 1 ? margin.left + (i / (data.length - 1)) * innerW : margin.left + innerW / 2;
               return (
-                <text key={`${d.month}-${i}`} x={x} y={height - 8} textAnchor="middle" className="chart-tick">
+                <text key={`${d.month}-${i}`} x={x} y={chartHeight - 8} textAnchor="middle" className="chart-tick">
                   {d.month}
                 </text>
               );

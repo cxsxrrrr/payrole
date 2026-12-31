@@ -1,0 +1,310 @@
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
+
+from django.db.models import Count, DecimalField, Sum
+from django.db.models.functions import Coalesce
+
+from .models import ExpenseShare, GroupMember, SplitExpense, SplitGroup, SplitSettlement
+
+TWOPLACES = Decimal('0.01')
+ZERO = Decimal('0.00')
+DEC_FIELD = DecimalField(max_digits=18, decimal_places=2)
+
+
+def _money(value):
+    return float(Decimal(value or 0).quantize(TWOPLACES, rounding=ROUND_HALF_UP))
+
+
+def allocate_amount(amount, weights):
+    """Reparte `amount` (2 decimales) proporcionalmente a `weights` sin perder centavos.
+    Usa el método del mayor resto: la suma de las partes es exactamente `amount`."""
+    amount = Decimal(amount).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+    weights = [Decimal(str(w)) for w in weights]
+    total_weight = sum(weights)
+    if total_weight <= 0:
+        raise ValueError('La suma de las partes debe ser mayor que cero.')
+    raw = [amount * w / total_weight for w in weights]
+    floors = [r.quantize(TWOPLACES, rounding=ROUND_DOWN) for r in raw]
+    remainder = amount - sum(floors)
+    cents = int((remainder / TWOPLACES).to_integral_value(rounding=ROUND_HALF_UP))
+    order = sorted(range(len(raw)), key=lambda i: (raw[i] - floors[i], -i), reverse=True)
+    for i in range(cents):
+        floors[order[i % len(order)]] += TWOPLACES
+    return floors
+
+
+def compute_shares(amount, method, entries):
+    """Calcula las participaciones (member, amount, weight) de un gasto.
+    `entries` es una lista de tuplas (miembro, valor) donde el valor significa:
+    - equal: se ignora (todos participan en partes iguales)
+    - exact: monto aportado por cada miembro (debe sumar el total)
+    - percentage: porcentaje (debe sumar 100)
+    - shares: número de partes/peso (mayor que cero)"""
+    amount = Decimal(amount).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+    if amount <= ZERO:
+        raise ValueError('El monto del gasto debe ser mayor que cero.')
+    if not entries:
+        raise ValueError('Debes indicar al menos un participante.')
+
+    if method == 'equal':
+        amounts = allocate_amount(amount, [1] * len(entries))
+        return [
+            {'member': member, 'amount': share, 'weight': Decimal('1')}
+            for (member, _value), share in zip(entries, amounts)
+        ]
+
+    if method == 'exact':
+        clean = []
+        total = ZERO
+        for member, value in entries:
+            val = Decimal(str(value)).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+            if val < ZERO:
+                raise ValueError('Los montos exactos no pueden ser negativos.')
+            if val > ZERO:
+                clean.append((member, val))
+                total += val
+        if total != amount:
+            raise ValueError('La suma de los montos exactos debe ser igual al total del gasto.')
+        if not clean:
+            raise ValueError('Debes indicar al menos un participante.')
+        return [{'member': m, 'amount': v, 'weight': v} for m, v in clean]
+
+    if method == 'percentage':
+        clean = []
+        total = Decimal('0')
+        for member, value in entries:
+            val = Decimal(str(value)).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+            if val < ZERO:
+                raise ValueError('Los porcentajes no pueden ser negativos.')
+            if val > ZERO:
+                clean.append((member, val))
+                total += val
+        if abs(total - Decimal('100')) > Decimal('0.01'):
+            raise ValueError('Los porcentajes deben sumar 100 %.')
+        if not clean:
+            raise ValueError('Debes indicar al menos un participante.')
+        amounts = allocate_amount(amount, [v for _, v in clean])
+        return [
+            {'member': member, 'amount': share, 'weight': value}
+            for (member, value), share in zip(clean, amounts)
+        ]
+
+    if method == 'shares':
+        clean = []
+        for member, value in entries:
+            val = Decimal(str(value))
+            if val < 0:
+                raise ValueError('Las partes no pueden ser negativas.')
+            if val > 0:
+                clean.append((member, val))
+        if not clean:
+            raise ValueError('Debes indicar al menos una parte mayor que cero.')
+        amounts = allocate_amount(amount, [v for _, v in clean])
+        return [
+            {'member': member, 'amount': share, 'weight': value.quantize(Decimal('0.0001'))}
+            for (member, value), share in zip(clean, amounts)
+        ]
+
+    raise ValueError('Método de reparto inválido.')
+
+
+def _balances_from_rows(members, share_rows, paid_rows, sent_rows, received_rows):
+    balances = {m.id: ZERO for m in members}
+    paid = {row['paid_by_id']: row['total'] for row in paid_rows}
+    shares = {row['member_id']: row['total'] for row in share_rows}
+    for member_id, total in paid.items():
+        balances[member_id] = balances.get(member_id, ZERO) + total
+    for member_id, total in shares.items():
+        balances[member_id] = balances.get(member_id, ZERO) - total
+    for row in sent_rows:
+        balances[row['from_member_id']] = balances.get(row['from_member_id'], ZERO) + row['total']
+    for row in received_rows:
+        balances[row['to_member_id']] = balances.get(row['to_member_id'], ZERO) - row['total']
+    return balances, paid, shares
+
+
+def settlement_suggestions(members, balances):
+    """Sugiere el mínimo de transferencias posibles para saldar el grupo (algoritmo voraz)."""
+    by_id = {m.id: m for m in members}
+    debtors = [
+        {'id': mid, 'amount': -bal}
+        for mid, bal in balances.items() if bal < -TWOPLACES / 2
+    ]
+    creditors = [
+        {'id': mid, 'amount': bal}
+        for mid, bal in balances.items() if bal > TWOPLACES / 2
+    ]
+    debtors.sort(key=lambda x: (-x['amount'], x['id']))
+    creditors.sort(key=lambda x: (-x['amount'], x['id']))
+
+    suggestions = []
+    i = j = 0
+    while i < len(debtors) and j < len(creditors):
+        debtor = debtors[i]
+        creditor = creditors[j]
+        amount = min(debtor['amount'], creditor['amount'])
+        if amount > 0:
+            suggestions.append({
+                'from_member': debtor['id'],
+                'from_name': by_id[debtor['id']].name,
+                'to_member': creditor['id'],
+                'to_name': by_id[creditor['id']].name,
+                'amount': amount.quantize(TWOPLACES),
+            })
+        debtor['amount'] -= amount
+        creditor['amount'] -= amount
+        if debtor['amount'] <= TWOPLACES / 2:
+            i += 1
+        if creditor['amount'] <= TWOPLACES / 2:
+            j += 1
+    return suggestions
+
+
+def group_summary(group):
+    """Saldos, sugerencias y estadísticas de un grupo con consultas agregadas (sin N+1)."""
+    members = list(group.members.all())
+    share_rows = list(
+        ExpenseShare.objects.filter(expense__group=group)
+        .values('member_id').annotate(total=Sum('amount'))
+    )
+    paid_rows = list(
+        SplitExpense.objects.filter(group=group)
+        .values('paid_by_id').annotate(total=Sum('amount'))
+    )
+    sent_rows = list(
+        SplitSettlement.objects.filter(group=group)
+        .values('from_member_id').annotate(total=Sum('amount'))
+    )
+    received_rows = list(
+        SplitSettlement.objects.filter(group=group)
+        .values('to_member_id').annotate(total=Sum('amount'))
+    )
+    balances, paid, shares = _balances_from_rows(
+        members, share_rows, paid_rows, sent_rows, received_rows
+    )
+    stats = SplitExpense.objects.filter(group=group).aggregate(
+        total_spent=Coalesce(Sum('amount'), ZERO, output_field=DEC_FIELD),
+        expenses_count=Count('id'),
+    )
+    settlements_count = SplitSettlement.objects.filter(group=group).count()
+
+    self_member = next((m for m in members if m.is_self), None)
+    self_id = self_member.id if self_member else None
+    suggestions = settlement_suggestions(members, balances)
+
+    return {
+        'currency': group.currency,
+        'total_spent': _money(stats['total_spent']),
+        'expenses_count': stats['expenses_count'],
+        'settlements_count': settlements_count,
+        'my_balance': _money(balances.get(self_id, ZERO)) if self_id else 0.0,
+        'my_paid': _money(paid.get(self_id, ZERO)) if self_id else 0.0,
+        'my_share': _money(shares.get(self_id, ZERO)) if self_id else 0.0,
+        'members': [
+            {
+                'id': m.id,
+                'name': m.name,
+                'email': m.email,
+                'is_self': m.is_self,
+                'balance': _money(balances.get(m.id, ZERO)),
+            }
+            for m in members
+        ],
+        'suggestions': [
+            {
+                'from_member': s['from_member'],
+                'from_name': s['from_name'],
+                'to_member': s['to_member'],
+                'to_name': s['to_name'],
+                'amount': _money(s['amount']),
+            }
+            for s in suggestions
+        ],
+    }
+
+
+def self_balances_by_group(user):
+    """{'group_id': {'my_paid', 'my_share', 'my_balance'}} en 4 consultas agregadas."""
+    paid = {
+        row['group_id']: row['total']
+        for row in SplitExpense.objects.filter(group__user=user, paid_by__is_self=True)
+        .values('group_id').annotate(total=Sum('amount'))
+    }
+    shares = {
+        row['expense__group_id']: row['total']
+        for row in ExpenseShare.objects.filter(expense__group__user=user, member__is_self=True)
+        .values('expense__group_id').annotate(total=Sum('amount'))
+    }
+    sent = {
+        row['group_id']: row['total']
+        for row in SplitSettlement.objects.filter(group__user=user, from_member__is_self=True)
+        .values('group_id').annotate(total=Sum('amount'))
+    }
+    received = {
+        row['group_id']: row['total']
+        for row in SplitSettlement.objects.filter(group__user=user, to_member__is_self=True)
+        .values('group_id').annotate(total=Sum('amount'))
+    }
+    ids = set(paid) | set(shares) | set(sent) | set(received)
+    return {
+        gid: {
+            'my_paid': paid.get(gid, ZERO),
+            'my_share': shares.get(gid, ZERO),
+            'my_balance': paid.get(gid, ZERO) - shares.get(gid, ZERO) + sent.get(gid, ZERO) - received.get(gid, ZERO),
+        }
+        for gid in ids
+    }
+
+
+def global_summary(user):
+    """Resumen global de todos los grupos del usuario (constante en consultas)."""
+    groups = list(
+        SplitGroup.objects.filter(user=user).order_by('-updated_at', '-id')
+        .only('id', 'name', 'description', 'currency', 'updated_at')
+    )
+    balances_map = self_balances_by_group(user)
+    member_counts = {
+        row['group_id']: row['count']
+        for row in GroupMember.objects.filter(group__user=user)
+        .values('group_id').annotate(count=Count('id'))
+    }
+    expense_stats = {
+        row['group_id']: row
+        for row in SplitExpense.objects.filter(group__user=user)
+        .values('group_id').annotate(total=Sum('amount'), count=Count('id'))
+    }
+
+    currencies = sorted({g.currency for g in groups})
+    totals = {cur: {'owed_to_me': ZERO, 'i_owe': ZERO} for cur in currencies}
+    groups_data = []
+    for group in groups:
+        bal = balances_map.get(group.id, {}).get('my_balance', ZERO)
+        if bal > 0:
+            totals[group.currency]['owed_to_me'] += bal
+        elif bal < 0:
+            totals[group.currency]['i_owe'] += -bal
+        stats = expense_stats.get(group.id) or {}
+        groups_data.append({
+            'id': group.id,
+            'name': group.name,
+            'description': group.description,
+            'currency': group.currency,
+            'member_count': member_counts.get(group.id, 0),
+            'expenses_count': stats.get('count', 0),
+            'total_spent': _money(stats.get('total')),
+            'my_balance': _money(bal),
+        })
+
+    return {
+        'groups_count': len(groups_data),
+        # Totales separados por moneda (no se mezclan USD, VES, EUR…)
+        'totals_by_currency': [
+            {
+                'currency': cur,
+                'owed_to_me': _money(totals[cur]['owed_to_me']),
+                'i_owe': _money(totals[cur]['i_owe']),
+                'net_balance': _money(totals[cur]['owed_to_me'] - totals[cur]['i_owe']),
+            }
+            for cur in currencies
+        ],
+        'groups': groups_data,
+    }

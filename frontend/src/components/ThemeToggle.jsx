@@ -1,23 +1,52 @@
 import { Moon, Sun } from 'lucide-react';
 import { useTheme } from '../theme';
 
-export default function ThemeToggle({ showLabel = false, className = '' }) {
+export default function ThemeToggle({ variant = 'icon', className = '' }) {
   const { theme, toggle } = useTheme();
   const dark = theme === 'dark';
   const label = dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro';
-  const base = showLabel ? 'nb-btn nb-btn--white nb-btn--sm' : 'icon-btn';
+  const Icon = dark ? Sun : Moon;
+
+  if (variant === 'cluster') {
+    return (
+      <button
+        type="button"
+        onClick={toggle}
+        className={className}
+        aria-label={label}
+        title={label}
+        aria-pressed={dark}
+      >
+        <Icon size={21} aria-hidden="true" />
+      </button>
+    );
+  }
+
+  if (variant === 'sidebar') {
+    return (
+      <button
+        type="button"
+        onClick={toggle}
+        className={`app-nav-util ${className}`.trim()}
+        aria-label={label}
+        title={label}
+      >
+        <Icon size={18} aria-hidden="true" />
+        <span>{dark ? 'Modo claro' : 'Modo oscuro'}</span>
+      </button>
+    );
+  }
 
   return (
     <button
       type="button"
       onClick={toggle}
-      className={`${base} ${className}`.trim()}
+      className={`lb-icon app-theme-icon ${className}`.trim()}
       aria-label={label}
       title={label}
       aria-pressed={dark}
     >
-      {dark ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
-      {showLabel && <span>{dark ? 'Modo claro' : 'Modo oscuro'}</span>}
+      <Icon size={18} aria-hidden="true" />
     </button>
   );
 }

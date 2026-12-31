@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 const STORAGE_KEY = 'payrole-theme';
-const THEME_COLORS = { light: '#FFF9E3', dark: '#14121F' };
+const THEME_COLORS = { light: '#f2f1ea', dark: '#000000' };
 const listeners = new Set();
 
 function notify() {
@@ -9,8 +9,8 @@ function notify() {
 }
 
 function currentTheme() {
-  if (typeof document === 'undefined') return 'light';
-  return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  if (typeof document === 'undefined') return 'dark';
+  return document.documentElement.getAttribute('data-lb-theme') === 'light' ? 'light' : 'dark';
 }
 
 function readStored() {
@@ -22,8 +22,8 @@ function readStored() {
 }
 
 export function applyTheme(theme, persist = true) {
-  const next = theme === 'dark' ? 'dark' : 'light';
-  document.documentElement.setAttribute('data-theme', next);
+  const next = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-lb-theme', next);
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', THEME_COLORS[next]);
   if (persist) {
@@ -46,24 +46,17 @@ function subscribe(callback) {
 }
 
 export function useTheme() {
-  const theme = useSyncExternalStore(subscribe, currentTheme, () => 'light');
+  const theme = useSyncExternalStore(subscribe, currentTheme, () => 'dark');
   return { theme, toggle: toggleTheme };
 }
 
-/** Sincroniza el tema con la preferencia del sistema mientras el usuario no elija uno manual. */
+/** Aplica el tema guardado (Calma oscuro por defecto) y sincroniza entre pestañas. */
 export function initTheme() {
-  const media = window.matchMedia('(prefers-color-scheme: dark)');
-  const initial = document.documentElement.getAttribute('data-theme') || (media.matches ? 'dark' : 'light');
-  applyTheme(initial === 'dark' ? 'dark' : 'light', false);
+  const attr = document.documentElement.getAttribute('data-lb-theme');
+  const stored = readStored();
+  const initial = stored === 'light' || stored === 'dark' ? stored : attr === 'light' ? 'light' : 'dark';
+  applyTheme(initial, false);
 
-  if (media.addEventListener) {
-    media.addEventListener('change', (event) => {
-      const saved = readStored();
-      if (saved !== 'light' && saved !== 'dark') {
-        applyTheme(event.matches ? 'dark' : 'light', false);
-      }
-    });
-  }
   window.addEventListener('storage', (event) => {
     if (event.key === STORAGE_KEY && (event.newValue === 'light' || event.newValue === 'dark')) {
       applyTheme(event.newValue, false);

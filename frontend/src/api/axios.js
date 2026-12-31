@@ -85,6 +85,39 @@ export function getCached(url, config = {}, options = {}) {
   return withSignal(request, signal);
 }
 
+/**
+ * Devuelve todos los elementos de un endpoint paginado (page_size=100, hasta 20 páginas),
+ * reutilizando `getCached` por página. Útil para selects/catálogos que deben estar completos.
+ */
+export async function getAllCached(url, params = {}, options = {}) {
+  const { ttl = 60000, force = false, pageSize = 100 } = options;
+  const first = await getCached(
+    url,
+    { params: { ...params, page_size: pageSize, page: 1 } },
+    { ttl, force }
+  );
+  const data = first.data;
+  if (Array.isArray(data)) return data;
+
+  const results = [...(data?.results || [])];
+  let page = 2;
+  let hasNext = Boolean(data?.next);
+  while (hasNext && page <= 20) {
+    const nextRes = await getCached(
+      url,
+      { params: { ...params, page_size: pageSize, page } },
+      { ttl, force }
+    );
+    const nextData = nextRes.data;
+    const chunk = nextData?.results || [];
+    if (!chunk.length) break;
+    results.push(...chunk);
+    hasNext = Boolean(nextData?.next);
+    page += 1;
+  }
+  return results;
+}
+
 export function isCanceled(error) {
   return (
     axios.isCancel(error) ||

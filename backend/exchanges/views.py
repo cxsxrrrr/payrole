@@ -109,7 +109,7 @@ class ExchangeRateViewSet(viewsets.ModelViewSet):
     ordering_fields = ['date']
 
     def get_queryset(self):
-        return ExchangeRate.objects.select_related('pair').all()
+        return ExchangeRate.objects.select_related('pair').order_by('-date', '-id')
 
     @action(detail=False, methods=['get'], url_path='board')
     def board(self, request):
@@ -137,7 +137,11 @@ class ExchangeOperationViewSet(viewsets.ModelViewSet):
     ordering_fields = ['date', 'amount']
 
     def get_queryset(self):
-        return ExchangeOperation.objects.select_related('pair').filter(user=self.request.user)
+        return (
+            ExchangeOperation.objects.select_related('pair')
+            .filter(user=self.request.user)
+            .order_by('-date', '-id')
+        )
 
     def perform_create(self, serializer):
         data = serializer.validated_data

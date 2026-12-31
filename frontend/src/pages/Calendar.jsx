@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { errorMessage, getCached, isCanceled } from '../api/axios';
 import { Badge, Button, EmptyState, PanelLoader } from '../components/ui';
 import { useToast } from '../components/toast-context';
+import useAutoRefresh from '../hooks/useAutoRefresh';
 import { CalendarDays, ChevronLeft, ChevronRight, Wallet, Clock3, BellRing, Eye } from 'lucide-react';
 
 const DAY_NAMES = ['do', 'lu', 'ma', 'mi', 'ju', 'vi', 'sá'];
 const MONTHYEAR = 'es-VE';
+const MAX_EVENTS_PER_DAY = 3;
+const MAX_UPCOMING = 12;
 
 const kindMeta = {
   service: { label: 'Servicio', tone: 'violet', tile: 'tile--violet', eventClass: 'cal-event--service', icon: Wallet },
@@ -27,15 +30,20 @@ export default function Calendar() {
   const [month, setMonth] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [expandedDay, setExpandedDay] = useState(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const forceNextRef = useRef(false);
 
   const monthParam = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
 
   useEffect(() => {
     const controller = new AbortController();
+    const force = forceNextRef.current;
+    forceNextRef.current = false;
     getCached(
       '/dashboard/calendar/',
       { params: { month: monthParam }, signal: controller.signal },
-      { ttl: 15000 }
+      { ttl: 15000, force }
     )
       .then((res) => setData(res.data))
       .catch((err) => {
@@ -47,7 +55,12 @@ export default function Calendar() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [monthParam, notify]);
+  }, [monthParam, refreshKey, notify]);
+
+  useAutoRefresh(() => {
+    forceNextRef.current = true;
+    setRefreshKey((k) => k + 1);
+  }, 45000);
 
   const grid = useMemo(() => {
     const firstDay = new Date(month.getFullYear(), month.getMonth(), 1);
@@ -78,9 +91,10 @@ export default function Calendar() {
   }, [data]);
 
   const upcoming = useMemo(
-    () => [...(data?.events || [])].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 12),
+    () => [...(data?.events || [])].sort((a, b) => a.date.localeCompare(b.date)).slice(0, MAX_UPCOMING),
     [data]
   );
+  const totalEvents = data?.events?.length || 0;
 
   const rawMonthLabel = month.toLocaleDateString(MONTHYEAR, { month: 'long', year: 'numeric' });
   const monthLabel = rawMonthLabel.charAt(0).toUpperCase() + rawMonthLabel.slice(1);
@@ -89,18 +103,19 @@ export default function Calendar() {
   const goToMonth = (next) => {
     const nextParam = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`;
     if (nextParam === monthParam) return;
+    setExpandedDay(null);
     setLoading(true);
     setMonth(next);
   };
 
   return (
-    <div className="page animate-fade-up">
-      <header className="page-head">
+    <div className="app-page animate-fade-up">
+      <header className="app-page-head">
         <div>
           <h1>Calendario de pagos</h1>
-          <p className="page-sub">Servicios, pagos pendientes y recordatorios</p>
+          <p className="app-sub">Servicios, pagos pendientes y recordatorios</p>
         </div>
-        <div className="page-actions">
+        <div className="app-actions month-nav">
           <button
             type="button"
             onClick={() => goToMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
@@ -124,7 +139,7 @@ export default function Calendar() {
         </div>
       </header>
 
-      <section className="nb-card" aria-label={`Calendario de ${monthLabel}`}>
+      <section className="lb-panel calendar-shell" aria-label={`Calendario de ${monthLabel}`}>
         <div className="card-head">
           <h2 className="inline-title">
             <CalendarDays size={19} aria-hidden="true" /> Calendario mensual
@@ -150,6 +165,9 @@ export default function Calendar() {
                   const key = ymd(cell.date);
                   const dayEvents = eventsByDate.get(key) || [];
                   const isToday = key === todayKey;
+                  const isExpanded = expandedDay === key;
+                  const visibleEvents = isExpanded ? dayEvents : dayEvents.slice(0, MAX_EVENTS_PER_DAY);
+                  const hiddenCount = dayEvents.length - visibleEvents.length;
                   const classes = [
                     'calendar__cell',
                     cell.outside ? 'calendar__cell--outside' : '',
@@ -164,7 +182,7 @@ export default function Calendar() {
                         {cell.date.getDate()}
                       </span>
                       <div className="calendar__events">
-                        {dayEvents.map((e) => {
+                        {visibleEvents.map((e) => {
                           const meta = kindMeta[e.kind] || kindMeta.reminder;
                           return (
                             <Link
@@ -178,6 +196,26 @@ export default function Calendar() {
                             </Link>
                           );
                         })}
+                        {hiddenCount > 0 && (
+                          <button
+                            type="button"
+                            className="cal-more"
+                            onClick={() => setExpandedDay(key)}
+                            aria-label={`Ver ${hiddenCount} eventos más del ${cell.date.getDate()} de ${monthLabel}`}
+                          >
+                            +{hiddenCount} más
+                          </button>
+                        )}
+                        {isExpanded && dayEvents.length > MAX_EVENTS_PER_DAY && (
+                          <button
+                            type="button"
+                            className="cal-more"
+                            onClick={() => setExpandedDay(null)}
+                            aria-label={`Contraer eventos del ${cell.date.getDate()} de ${monthLabel}`}
+                          >
+                            Ver menos
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -188,10 +226,16 @@ export default function Calendar() {
         )}
       </section>
 
-      <section className="nb-card" aria-labelledby="upcoming-title">
+      <section className="lb-panel" aria-labelledby="upcoming-title">
         <div className="card-head">
           <h2 id="upcoming-title">Próximos eventos</h2>
-          {data && <span className="section-label">{upcoming.length} eventos</span>}
+          {data && (
+            <span className="section-label">
+              {totalEvents > MAX_UPCOMING
+                ? `Primeros ${MAX_UPCOMING} de ${totalEvents} eventos`
+                : `${totalEvents} eventos`}
+            </span>
+          )}
         </div>
         {loading ? (
           <PanelLoader text="Cargando eventos…" />

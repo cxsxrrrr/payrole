@@ -1,38 +1,36 @@
 <!doctype html>
-<html lang="es">
+<html
+  lang="es"
+  data-lb-estilo="calma"
+  data-lb-paleta="retro"
+  data-lb-theme="dark"
+>
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#FFF9E3" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#000000" />
     <script>
       (function () {
         try {
           var saved = localStorage.getItem('payrole-theme');
-          var theme =
-            saved === 'light' || saved === 'dark'
-              ? saved
-              : window.matchMedia('(prefers-color-scheme: dark)').matches
-                ? 'dark'
-                : 'light';
-          document.documentElement.setAttribute('data-theme', theme);
-          if (theme === 'dark') {
-            var meta = document.querySelector('meta[name="theme-color"]');
-            if (meta) meta.setAttribute('content', '#14121F');
-          }
+          var theme = saved === 'light' || saved === 'dark' ? saved : 'dark';
+          document.documentElement.setAttribute('data-lb-theme', theme);
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'dark' ? '#000000' : '#f2f1ea');
         } catch (e) {}
       })();
     </script>
     <meta
       name="description"
-      content="Payrole — finanzas personales en una sola consola: ingresos, gastos, servicios, cambios de moneda, pagos y recordatorios."
+      content="Payrole — finanzas personales en una sola consola: ingresos, gastos, servicios, cambios de moneda, pagos, gastos compartidos y recordatorios."
     />
     <link rel="preload" href="/fonts/lexend-var.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preconnect" href="%VITE_API_URL%" crossorigin />
     <title>Payrole — Finanzas centrales</title>
   </head>
-  <body>
+  <body class="lb">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

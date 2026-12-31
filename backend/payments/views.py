@@ -18,7 +18,7 @@ class PaymentMethodViewSet(viewsets.ModelViewSet):
     search_fields = ['name', 'provider']
 
     def get_queryset(self):
-        return PaymentMethod.objects.filter(user=self.request.user)
+        return PaymentMethod.objects.filter(user=self.request.user).order_by('-is_default', '-created_at', '-id')
 
     def perform_create(self, serializer):
         method = serializer.save(user=self.request.user)
@@ -43,7 +43,11 @@ class PaymentViewSet(viewsets.ModelViewSet):
     ordering_fields = ['created_at', 'amount']
 
     def get_queryset(self):
-        return Payment.objects.select_related('payment_method', 'service').filter(user=self.request.user)
+        return (
+            Payment.objects.select_related('payment_method', 'service')
+            .filter(user=self.request.user)
+            .order_by('-created_at', '-id')
+        )
 
     def perform_create(self, serializer):
         method = serializer.validated_data.get('payment_method')

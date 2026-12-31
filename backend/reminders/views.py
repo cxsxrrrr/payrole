@@ -19,7 +19,7 @@ class ReminderViewSet(viewsets.ModelViewSet):
     ordering_fields = ['due_date', 'created_at']
 
     def get_queryset(self):
-        return Reminder.objects.select_related('service').filter(user=self.request.user)
+        return Reminder.objects.select_related('service').filter(user=self.request.user).order_by('due_date', 'id')
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)

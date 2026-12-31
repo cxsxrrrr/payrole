@@ -1,6 +1,8 @@
 import random
 from datetime import timedelta
 
+from django.db import transaction as db_transaction
+from django.db.models import Case, IntegerField, Value, When
 from django.utils import timezone
 
 
@@ -10,10 +12,19 @@ def simulate_outcome():
 
 
 def account_for_payment(user, currency):
+    """Cuenta del usuario en la moneda del pago; si no existe, la más reciente (1 consulta)."""
     from accounts.models import Account
     return (
-        Account.objects.filter(user=user, currency=currency).first()
-        or Account.objects.filter(user=user).first()
+        Account.objects.filter(user=user)
+        .order_by(
+            Case(
+                When(currency=currency, then=Value(0)),
+                default=Value(1),
+                output_field=IntegerField(),
+            ),
+            '-created_at',
+        )
+        .first()
     )
 
 
@@ -43,10 +54,7 @@ def record_service_expense(payment):
     ).exists()
     if exists:
         return None
-    account = (
-        account_for_payment(payment.user, payment.currency)
-        or payment.user.accounts.first()
-    )
+    account = account_for_payment(payment.user, payment.currency)
     tx = Transaction.objects.create(
         user=payment.user,
         account=account,
@@ -67,6 +75,7 @@ def mark_service_reminders_sent(service):
     Reminder.objects.filter(service=service, status='pending').update(status='sent')
 
 
+@db_transaction.atomic
 def process_payment(payment):
     """Pending -> processing -> completed|failed (simulated provider)."""
     if payment.status != 'pending':

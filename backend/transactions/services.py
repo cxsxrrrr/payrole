@@ -1,6 +1,7 @@
 from decimal import Decimal
 
-from django.db.models import Q, Sum, F, Value, DecimalField, ExpressionWrapper
+from django.db import transaction as db_transaction
+from django.db.models import Q, Sum, F, Value, DecimalField, ExpressionWrapper, OuterRef, Subquery
 from django.db.models.functions import Coalesce
 
 
@@ -35,7 +36,6 @@ def apply_delta(account, delta):
         return
     account.balance = F('balance') + delta
     account.save(update_fields=['balance'])
-    account.refresh_from_db()
 
 
 def adjust_after_create(transaction):
@@ -93,20 +93,52 @@ def pending_totals(account):
     }
 
 
+def pending_totals_by_account(user):
+    """Pendientes (restantes) de todas las cuentas del usuario en UNA consulta.
+    Devuelve {account_id: {'pending_in': Decimal, 'pending_out': Decimal}}."""
+    from .models import PartialPayment, Transaction
+    dec = DecimalField(max_digits=18, decimal_places=8)
+    zero = Value(Decimal('0'), output_field=dec)
+    paid_sub = (
+        PartialPayment.objects.filter(transaction=OuterRef('pk'))
+        .values('transaction')
+        .annotate(total=Sum('amount'))
+        .values('total')[:1]
+    )
+    rows = (
+        Transaction.objects.filter(user=user, status='pending')
+        .annotate(
+            paid=Coalesce(Subquery(paid_sub, output_field=dec), zero),
+            remaining=ExpressionWrapper(F('amount') - F('paid'), output_field=dec),
+        )
+        .values('account_id')
+        .annotate(
+            pending_in=Coalesce(Sum('remaining', filter=Q(transaction_type='income')), zero, output_field=dec),
+            pending_out=Coalesce(Sum('remaining', filter=Q(transaction_type='expense')), zero, output_field=dec),
+        )
+    )
+    return {
+        row['account_id']: {'pending_in': row['pending_in'], 'pending_out': row['pending_out']}
+        for row in rows
+    }
+
+
+@db_transaction.atomic
 def create_partial_payment(user, transaction, amount, notes=''):
     """Crea un abono parcial; si cubre todo, la transacción pasa a completada.
     El saldo de la cuenta se refleja al instante (delta real contable)."""
-    from .models import PartialPayment
+    from .models import PartialPayment, Transaction
 
-    if transaction.user_id != user.id:
+    tx = Transaction.objects.select_for_update().select_related('account').get(pk=transaction.pk)
+    if tx.user_id != user.id:
         raise ValueError('Esta transacción no te pertenece.')
-    if transaction.status == 'cancelled':
+    if tx.status == 'cancelled':
         raise ValueError('No se puede abonar una transacción cancelada.')
-    if transaction.status == 'completed':
+    if tx.status == 'completed':
         raise ValueError('La transacción ya está completada.')
 
-    paid = partial_sum(transaction)
-    remaining = Decimal(str(transaction.amount)) - paid
+    paid = partial_sum(tx)
+    remaining = Decimal(str(tx.amount)) - paid
 
     amount = Decimal(str(amount))
     if amount <= 0:
@@ -114,19 +146,18 @@ def create_partial_payment(user, transaction, amount, notes=''):
     if amount > remaining:
         raise ValueError(f'El abono supera lo pendiente ({remaining} restante).')
 
-    prev_impact = balance_impact_tx(transaction)
-
     partial = PartialPayment.objects.create(
         user=user,
-        transaction=transaction,
+        transaction=tx,
         amount=amount,
         notes=notes or '',
     )
 
-    if paid + amount >= Decimal(str(transaction.amount)):
-        transaction.status = 'completed'
-        transaction.save(update_fields=['status'])
+    if paid + amount >= Decimal(str(tx.amount)):
+        tx.status = 'completed'
+        tx.save(update_fields=['status'])
 
-    new_impact = balance_impact_tx(transaction)
-    apply_delta(transaction.account, new_impact - prev_impact)
+    # Un abono sobre una transacción pendiente mueve el saldo exactamente por su monto.
+    sign = Decimal('1') if tx.transaction_type == 'income' else Decimal('-1')
+    apply_delta(tx.account, sign * amount)
     return partial

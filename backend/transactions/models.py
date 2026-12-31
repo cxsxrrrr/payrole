@@ -50,6 +50,11 @@ class Transaction(models.Model):
 
     class Meta:
         ordering = ['-date']
+        indexes = [
+            models.Index(fields=['user', 'date'], name='tx_user_date_idx'),
+            models.Index(fields=['user', 'status', 'transaction_type'], name='tx_user_status_type_idx'),
+            models.Index(fields=['account', 'status'], name='tx_account_status_idx'),
+        ]
 
     def __str__(self):
         return f"{self.transaction_type} - {self.amount} {self.account.currency}"

@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
-import api, { errorMessage } from '../api/axios';
-import { Badge, Button, EmptyState } from '../components/ui';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import api, { errorMessage, getCached } from '../api/axios';
+import { AreaFlowChart } from '../components/charts';
+import { Badge, Button, EmptyState, PageLoader } from '../components/ui';
+import { useToast } from '../components/toast-context';
+import useReducedMotion from '../hooks/useReducedMotion';
 import {
   ArrowUpRight, ArrowDownRight, Landmark, BellRing, Clock3, Wallet2, RefreshCw,
 } from 'lucide-react';
-import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-
-const fmt = new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function fmtRate(value) {
   const num = Number(value);
@@ -16,19 +16,26 @@ function fmtRate(value) {
 }
 
 export default function Dashboard() {
+  const notify = useToast();
+  const reducedMotion = useReducedMotion();
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [paidId, setPaidId] = useState(null);
   const [payingId, setPayingId] = useState(null);
 
-  const load = () =>
-    api.get('/dashboard/summary/').then((res) => setSummary(res.data)).finally(() => setLoading(false));
+  const load = useCallback(
+    (force = false) =>
+      getCached('/dashboard/summary/', {}, { ttl: 15000, force })
+        .then((res) => setSummary(res.data))
+        .finally(() => setLoading(false)),
+    []
+  );
 
   useEffect(() => {
-    load();
-  }, []);
+    load().catch((err) => notify(errorMessage(err), 'danger'));
+  }, [load, notify]);
 
-  const flowData = useMemo(() => (summary?.monthly_flow || []), [summary]);
+  const flowData = useMemo(() => summary?.monthly_flow || [], [summary]);
 
   const totals = useMemo(() => {
     if (!summary) return [];
@@ -38,34 +45,35 @@ export default function Dashboard() {
         value: summary.total_balance,
         sub: summary.accounts_count ? `${summary.accounts_count} cuentas` : 'Sin cuentas',
         icon: Wallet2,
-        tone: 'violet',
+        tone: 'primary',
       },
       {
         label: 'Ingresos',
         value: summary.total_income,
         sub: 'acumulado',
         icon: ArrowUpRight,
-        tone: 'emerald',
+        tone: 'mint',
       },
       {
         label: 'Gastos',
         value: summary.total_expense,
         sub: 'acumulado',
         icon: ArrowDownRight,
-        tone: 'rose',
+        tone: 'hot',
       },
       {
         label: 'Flujo neto',
         value: summary.net_flow,
         sub: summary.net_flow >= 0 ? 'positivo' : 'negativo',
         icon: Landmark,
-        tone: summary.net_flow >= 0 ? 'emerald' : 'rose',
+        tone: 'violet',
       },
     ];
   }, [summary]);
 
   const markPaid = async (upcoming) => {
-    setPayingId(upcoming.kind === 'service' ? `s${upcoming.id}` : `p${upcoming.id}`);
+    const key = `${upcoming.kind[0]}${upcoming.id}`;
+    setPayingId(key);
     try {
       if (upcoming.kind === 'service') {
         await api.post(`/services/services/${upcoming.id}/pay/`);
@@ -74,144 +82,135 @@ export default function Dashboard() {
       } else if (upcoming.kind === 'reminder') {
         await api.post(`/reminders/reminders/${upcoming.id}/dismiss/`);
       }
-      setPaidId(upcoming.kind === 'reminder' ? `r${upcoming.id}` : upcoming.kind === 'service' ? `s${upcoming.id}` : `p${upcoming.id}`);
+      setPaidId(key);
       await load();
+      notify(
+        upcoming.kind === 'reminder' ? 'Recordatorio marcado como visto' : 'Pago registrado',
+        'success'
+      );
+      setTimeout(() => setPaidId((current) => (current === key ? null : current)), 1400);
     } catch (err) {
-      alert(errorMessage(err));
+      notify(errorMessage(err), 'danger');
     } finally {
       setPayingId(null);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[50vh]">
-        <RefreshCw className="animate-spin text-violet-400" size={28} />
-      </div>
-    );
+  if (loading && !summary) {
+    return <PageLoader text="Cargando tu resumen…" />;
   }
 
   const balances = Object.entries(summary?.balances_by_currency || {});
+  const maxBalance = Math.max(1e-9, ...balances.map(([, info]) => Math.abs(Number(info.balance) || 0)));
+  const upcoming = summary?.upcoming || [];
+  const rawDate = new Date().toLocaleDateString('es-VE', { weekday: 'long', day: 'numeric', month: 'long' });
+  const dateLabel = rawDate.charAt(0).toUpperCase() + rawDate.slice(1);
 
   return (
-    <div className="space-y-8 animate-fade-up">
-      <header className="flex items-end justify-between gap-6 flex-wrap">
+    <div className="page animate-fade-up">
+      <header className="page-head">
         <div>
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-ink">Resumen de finanzas</h1>
-          <p className="text-sm text-mote mt-1">
-            {new Date().toLocaleDateString('es-VE', { weekday: 'long', day: 'numeric', month: 'long' })}
-          </p>
+          <h1>Resumen de finanzas</h1>
+          <p className="page-sub">{dateLabel}</p>
         </div>
-        <button
-          onClick={() => { setLoading(true); load().catch(() => {}); }}
-          className="inline-flex items-center gap-2 h-10 px-4 rounded-xl text-sm border border-line text-mote hover:text-ink hover:bg-white/5 transition"
-        >
-          <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
-          Actualizar
-        </button>
+        <div className="page-actions">
+          <Button
+            variant="ghost"
+            loading={loading}
+            onClick={() => {
+              setLoading(true);
+              load(true).catch((err) => notify(errorMessage(err), 'danger'));
+            }}
+          >
+            <RefreshCw size={15} aria-hidden="true" />
+            Actualizar
+          </Button>
+        </div>
       </header>
 
-      <section className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-        {totals.map((t, i) => {
-          const Icon = t.icon;
-          const tones = {
-            violet: 'text-violet-300 bg-violet-500/20 border-violet-400/25',
-            emerald: 'text-emerald-300 bg-emerald-500/20 border-emerald-400/25',
-            rose: 'text-rose-300 bg-rose-500/20 border-rose-400/25',
-          };
-          return (
-            <div key={t.label} className="glass p-5 shadow-lift animate-fade-up" style={{ animationDelay: `${i * 60}ms` }}>
-              <div className="flex items-center justify-between mb-4">
-                <span className="text-xs font-semibold uppercase tracking-wider text-mote">{t.label}</span>
-                <span className={`h-8 w-8 grid place-items-center rounded-lg border ${tones[t.tone]}`}>
-                  <Icon size={15} />
-                </span>
-              </div>
-              <p className={`numeric text-2xl xl:text-[28px] font-semibold tracking-tight ${t.value < 0 ? 'text-rose-300' : 'text-ink'}`}>
-                {Number(t.value).toLocaleString('en-US', { maximumFractionDigits: 2 })}
-              </p>
-              <p className="text-xs text-faint mt-1">USD · {t.sub}</p>
-            </div>
-          );
-        })}
-      </section>
+      {totals.length > 0 && (
+        <section className="stat-grid" aria-label="Totales en dólares">
+          {totals.map((t, i) => {
+            const Icon = t.icon;
+            return (
+              <article
+                key={t.label}
+                className={`stat-card stat-card--${t.tone} animate-fade-up`}
+                style={{ '--i': i }}
+              >
+                <div className="stat-card__top">
+                  <span className="stat-card__label">{t.label}</span>
+                  <span className="stat-card__icon" aria-hidden="true">
+                    <Icon size={18} />
+                  </span>
+                </div>
+                <p className="stat-card__value">
+                  {Number(t.value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </p>
+                <p className="stat-card__sub">USD · {t.sub}</p>
+              </article>
+            );
+          })}
+        </section>
+      )}
 
-      <section className="grid grid-cols-1 xl:grid-cols-[1fr_400px] gap-6">
-        <div className="glass p-6 shadow-lift">
-          <div className="flex items-center justify-between mb-6">
+      <section className="dash-grid dash-grid--chart">
+        <div className="nb-card">
+          <div className="card-head">
             <div>
-              <h2 className="font-display text-lg font-semibold tracking-tight">Flujo de dinero</h2>
-              <p className="text-xs text-faint mt-0.5">Últimos 6 meses</p>
+              <h2>Flujo de dinero</h2>
+              <p className="page-sub" style={{ marginTop: '0.15rem', fontSize: '0.78rem' }}>Últimos 6 meses</p>
             </div>
-            <div className="flex gap-4 text-xs text-mote">
-              <span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-emerald-400 inline-block" /> Ingresos</span>
-              <span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-rose-400 inline-block" /> Gastos</span>
+            <div className="chart-legend" aria-hidden="true">
+              <span className="chart-legend__item">
+                <i className="chart-legend__swatch chart-legend__swatch--in" /> Ingresos
+              </span>
+              <span className="chart-legend__item">
+                <i className="chart-legend__swatch chart-legend__swatch--out" /> Gastos
+              </span>
             </div>
           </div>
-          <div className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={flowData} margin={{ top: 4, right: 8, left: -12, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="gradIncome" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#34d399" stopOpacity={0.32} />
-                    <stop offset="100%" stopColor="#34d399" stopOpacity={0} />
-                  </linearGradient>
-                  <linearGradient id="gradExpense" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#fb7185" stopOpacity={0.3} />
-                    <stop offset="100%" stopColor="#fb7185" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <XAxis dataKey="month" tick={{ fill: '#808ba4', fontSize: 12 }} axisLine={false} tickLine={false} dy={6} />
-                <YAxis tick={{ fill: '#808ba4', fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={(v) => `$${v}`} />
-                <Tooltip
-                  contentStyle={{ background: '#121827', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12, fontSize: 12, color: '#e8ecf4' }}
-                  labelStyle={{ color: '#96a2b8', fontWeight: 600 }}
-                  formatter={(value, name) => [`$${fmt.format(value)}`, name === 'income' ? 'Ingresos' : 'Gastos']}
-                />
-                <Area type="monotone" dataKey="income" name="income" stroke="#34d399" strokeWidth={2.2} fill="url(#gradIncome)" />
-                <Area type="monotone" dataKey="expense" name="expense" stroke="#fb7185" strokeWidth={2.2} fill="url(#gradExpense)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+          <AreaFlowChart
+            data={flowData}
+            height={300}
+            reducedMotion={reducedMotion}
+            ariaLabel="Gráfico de áreas del flujo de dinero de los últimos 6 meses: ingresos en verde menta y gastos en rojo."
+          />
         </div>
 
-        <div className="glass p-6 shadow-lift flex flex-col">
-          <div className="flex items-center justify-between mb-5">
-            <h2 className="font-display text-lg font-semibold tracking-tight">Próximos vencimientos</h2>
-            <Badge tone={summary?.upcoming?.length ? 'amber' : 'emerald'}>
-              {(summary?.upcoming || []).length} próximos
-            </Badge>
+        <div className="nb-card" style={{ display: 'flex', flexDirection: 'column' }}>
+          <div className="card-head">
+            <h2>Próximos vencimientos</h2>
+            <Badge tone={upcoming.length ? 'amber' : 'emerald'}>{upcoming.length} próximos</Badge>
           </div>
 
-          <div className="flex-1 space-y-2.5">
-            {(summary?.upcoming || []).map((u, i) => {
+          <div className="list grow">
+            {upcoming.map((u, i) => {
               const key = `${u.kind[0]}${u.id}`;
               const flash = paidId === key;
               const busy = payingId === key;
               const isService = u.kind === 'service';
               const isOverdue = u.status === 'overdue';
+              const tone = isService ? 'tile--violet' : isOverdue ? 'tile--hot' : 'tile--pink';
+              const Icon = isService ? Wallet2 : isOverdue ? BellRing : Clock3;
               return (
                 <div
                   key={key}
-                  className={`flex items-center gap-3 rounded-xl border px-3.5 py-3 transition-all duration-300 ${
-                    flash ? 'pay-flash' : 'border-line bg-white/5 hover:bg-white/10'
-                  }`}
-                  style={{ animationDelay: `${i * 50}ms` }}
+                  className={`list-row animate-fade-up ${flash ? 'pay-flash' : ''}`}
+                  style={{ '--i': i }}
                 >
-                  <span className={`h-9 w-9 shrink-0 grid place-items-center rounded-lg border ${
-                    isService
-                      ? 'border-violet-400/25 bg-violet-500/10 text-violet-300'
-                      : isOverdue
-                        ? 'border-rose-400/25 bg-rose-500/10 text-rose-300'
-                        : 'border-sky-400/25 bg-sky-500/10 text-sky-300'
-                  }`}>
-                    {isService ? <Wallet2 size={16} /> : isOverdue ? <BellRing size={16} /> : <Clock3 size={16} />}
+                  <span className={`tile ${tone}`} aria-hidden="true">
+                    <Icon size={18} />
                   </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-ink truncate">{u.label}</p>
-                    <p className="text-xs text-faint">
-                      {new Date(u.date + 'T00:00:00').toLocaleDateString('es-VE', { day: 'numeric', month: 'short' })}
-                      {u.amount != null && <> · {fmtRate(u.amount)} {u.currency}</>}
+                  <div className="list-row__body">
+                    <p className="list-row__title" title={u.label}>{u.label}</p>
+                    <p className="list-row__meta">
+                      <span>
+                        {new Date(u.date + 'T00:00:00').toLocaleDateString('es-VE', { day: 'numeric', month: 'short' })}
+                      </span>
+                      {u.amount != null && (
+                        <span>· {fmtRate(u.amount)} {u.currency}</span>
+                      )}
                     </p>
                   </div>
                   <Button
@@ -221,13 +220,14 @@ export default function Dashboard() {
                     disabled={busy || flash}
                     onClick={() => markPaid(u)}
                     className="shrink-0"
+                    aria-label={`${isOverdue ? 'Marcar como visto' : 'Pagar'}: ${u.label}`}
                   >
                     {flash ? 'Listo' : isOverdue ? 'Visto' : 'Pagar'}
                   </Button>
                 </div>
               );
             })}
-            {(!summary?.upcoming || summary.upcoming.length === 0) && (
+            {upcoming.length === 0 && (
               <EmptyState
                 icon={BellRing}
                 title="Todo al día"
@@ -238,69 +238,85 @@ export default function Dashboard() {
         </div>
       </section>
 
-      <section className="grid grid-cols-1 xl:grid-cols-[400px_1fr] gap-6">
-        <div className="glass p-6 shadow-lift">
-          <h2 className="font-display text-lg font-semibold tracking-tight mb-5">Balances por moneda</h2>
-          <div className="space-y-4">
-            {balances.map(([currency, info]) => (
-              <div key={currency}>
-                <div className="flex items-baseline justify-between mb-1.5">
-                  <span className="text-sm font-semibold text-ink tracking-wide">{currency}</span>
-                  <span className="numeric text-sm text-mote">{info.count} cuenta{info.count > 1 ? 's' : ''}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="numeric text-lg font-semibold text-ink">{fmtRate(info.balance)}</span>
-                </div>
-                {(info.pending_in > 0 || info.pending_out > 0) && (
-                  <div className="text-xs font-medium mt-0.5 space-x-3">
-                    {info.pending_in > 0 && <span className="text-amber-300">(+{fmtRate(info.pending_in)} pendiente)</span>}
-                    {info.pending_out > 0 && <span className="text-rose-300">(−{fmtRate(info.pending_out)} pendiente)</span>}
-                  </div>
-                )}
-                <div className="mt-1.5 h-1 rounded-full bg-white/10 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-violet-400"
-                    style={{
-                      width: `${Math.max(6, 100 * (info.balance / Math.max(1e-9, Math.max(...balances.map(([, b]) => b.balance))))) }%`,
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
-            {balances.length === 0 && (
-              <EmptyState icon={Landmark} title="Sin cuentas" text="Crea una cuenta para ver tus balances por moneda." />
-            )}
+      <section className="dash-grid dash-grid--bottom">
+        <div className="nb-card">
+          <div className="card-head">
+            <h2>Balances por moneda</h2>
           </div>
+          {balances.length > 0 ? (
+            <div className="balance-list">
+              {balances.map(([currency, info]) => {
+                const pct = Math.round(100 * (Math.abs(Number(info.balance) || 0) / maxBalance));
+                return (
+                  <div key={currency} className="balance-item">
+                    <div className="balance-row">
+                      <span>
+                        <span className="balance-currency">{currency}</span>
+                        <span className="balance-count">
+                          {info.count} cuenta{info.count > 1 ? 's' : ''}
+                        </span>
+                      </span>
+                      <span className="numeric balance-amount">{fmtRate(info.balance)}</span>
+                    </div>
+                    {(info.pending_in > 0 || info.pending_out > 0) && (
+                      <div className="pending-row">
+                        {info.pending_in > 0 && (
+                          <Badge tone="amber">+{fmtRate(info.pending_in)} pendiente</Badge>
+                        )}
+                        {info.pending_out > 0 && (
+                          <Badge tone="rose">−{fmtRate(info.pending_out)} pendiente</Badge>
+                        )}
+                      </div>
+                    )}
+                    <div
+                      className="progress"
+                      role="progressbar"
+                      aria-label={`Peso relativo del balance en ${currency}`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.min(100, pct)}
+                    >
+                      <div className="progress__bar" style={{ width: `${Math.max(6, Math.min(100, pct))}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <EmptyState icon={Landmark} title="Sin cuentas" text="Crea una cuenta para ver tus balances por moneda." />
+          )}
         </div>
 
-        <div className="glass p-6 shadow-lift">
-          <div className="flex items-center justify-between mb-5">
-            <h2 className="font-display text-lg font-semibold tracking-tight">Movimientos recientes</h2>
-            <span className="text-xs text-faint">últimos 6</span>
+        <div className="nb-card">
+          <div className="card-head">
+            <h2>Movimientos recientes</h2>
+            <span className="section-label">Últimos 6</span>
           </div>
-          <div className="divide-y divide-line">
-            {(summary?.recent_transactions || []).map((t, i) => (
-              <div key={t.id} className="flex items-center gap-3 py-3 animate-fade-up" style={{ animationDelay: `${i * 40}ms` }}>
-                <span className={`h-9 w-9 shrink-0 grid place-items-center rounded-lg border ${
-                  t.type === 'income'
-                    ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-300'
-                    : 'border-rose-400/25 bg-rose-500/10 text-rose-300'
-                }`}>
-                  {t.type === 'income' ? <ArrowUpRight size={16} /> : <ArrowDownRight size={16} />}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-ink truncate">{t.description}</p>
-                  <p className="text-xs text-faint">{new Date(t.date).toLocaleDateString('es-VE', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+          {(summary?.recent_transactions || []).length > 0 ? (
+            <div>
+              {summary.recent_transactions.map((t, i) => (
+                <div key={t.id} className="recent-row animate-fade-up" style={{ '--i': i }}>
+                  <span
+                    className={`tile ${t.type === 'income' ? 'tile--mint' : 'tile--hot'}`}
+                    aria-hidden="true"
+                  >
+                    {t.type === 'income' ? <ArrowUpRight size={18} /> : <ArrowDownRight size={18} />}
+                  </span>
+                  <div className="list-row__body">
+                    <p className="list-row__title" title={t.description}>{t.description}</p>
+                    <p className="list-row__meta">
+                      {new Date(t.date).toLocaleDateString('es-VE', { day: 'numeric', month: 'short', year: 'numeric' })}
+                    </p>
+                  </div>
+                  <span className={`amount-pill ${t.type === 'income' ? 'amount-pill--in' : 'amount-pill--out'}`}>
+                    {t.type === 'income' ? '+' : '−'} {fmtRate(t.amount)}
+                  </span>
                 </div>
-                <span className={`numeric text-sm font-semibold ${t.type === 'income' ? 'text-emerald-300' : 'text-rose-300'}`}>
-                  {t.type === 'income' ? '+' : '−'} {fmtRate(t.amount)}
-                </span>
-              </div>
-            ))}
-            {(!summary?.recent_transactions || summary.recent_transactions.length === 0) && (
-              <EmptyState icon={Wallet2} title="Sin movimientos" text="Registra tu primera transacción." />
-            )}
-          </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyState icon={Wallet2} title="Sin movimientos" text="Registra tu primera transacción." />
+          )}
         </div>
       </section>
     </div>

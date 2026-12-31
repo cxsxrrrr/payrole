@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import api, { errorMessage } from '../api/axios';
-import { Button, Field, Input, Modal, EmptyState, Pager } from '../components/ui';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import api, { errorMessage, getCached, isCanceled } from '../api/axios';
+import { RateLinesChart } from '../components/charts';
+import { Button, Field, Input, Modal, EmptyState, PanelLoader, Pager } from '../components/ui';
+import { useToast } from '../components/toast-context';
+import useReducedMotion from '../hooks/useReducedMotion';
 import { CalendarDays, Save, Landmark, RefreshCw, Pencil, Trash2, TrendingUp, TrendingDown, Minus } from 'lucide-react';
-import {
-  CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
-} from 'recharts';
 
 const PAGE_SIZE = 10;
 
@@ -14,13 +14,16 @@ function fmt(v) {
 }
 
 function Delta({ value }) {
-  if (value == null) return <span className="text-faint inline-flex items-center gap-1"><Minus size={12} /> —</span>;
+  if (value == null) {
+    return <span className="delta delta--flat" aria-label="Sin variación">—</span>;
+  }
+  if (value === 0) {
+    return <span className="delta delta--flat"><Minus size={12} aria-hidden="true" /> 0</span>;
+  }
   const up = value > 0;
-  const flat = value === 0;
-  if (flat) return <span className="text-mote inline-flex items-center gap-1"><Minus size={12} /> 0</span>;
   return (
-    <span className={`inline-flex items-center gap-1 font-semibold ${up ? 'text-rose-300' : 'text-emerald-300'}`}>
-      {up ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+    <span className={`delta ${up ? 'delta--up' : 'delta--down'}`} title={up ? 'Subió' : 'Bajó'}>
+      {up ? <TrendingUp size={12} aria-hidden="true" /> : <TrendingDown size={12} aria-hidden="true" />}
       {Math.abs(value).toFixed(2)}
     </span>
   );
@@ -29,6 +32,8 @@ function Delta({ value }) {
 const emptyForm = { usd_bs: '', eur_bs: '', usdt_bs: '', notes: '' };
 
 export default function Exchanges() {
+  const notify = useToast();
+  const reducedMotion = useReducedMotion();
   const [rows, setRows] = useState([]);
   const [count, setCount] = useState(0);
   const [page, setPage] = useState(1);
@@ -36,54 +41,68 @@ export default function Exchanges() {
   const [suggest, setSuggest] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
-  const [suggesting, setSuggesting] = useState(false);
+  const [suggesting, setSuggesting] = useState(true);
   const [savedFlash, setSavedFlash] = useState(false);
   const [loading, setLoading] = useState(true);
   const [editRow, setEditRow] = useState(null);
   const [editForm, setEditForm] = useState(emptyForm);
   const [editSaving, setEditSaving] = useState(false);
+  const [editFormOpen, setEditFormOpen] = useState(false);
   const [error, setError] = useState('');
 
-  const load = useCallback(async () => {
-    try {
-      const [listRes, seriesRes] = await Promise.all([
-        api.get('/exchanges/daily-rates/', { params: { page } }),
-        api.get('/exchanges/daily-rates/series/?days=30'),
-      ]);
-      setRows(listRes.data.results || listRes.data);
-      setCount(listRes.data.count ?? listRes.data.length);
-      setSeries(seriesRes.data);
-    } catch (err) {
-      console.error(errorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [page]);
+  const reqRef = useRef(0);
 
-  const loadSuggest = useCallback(async () => {
-    setSuggesting(true);
-    try {
-      const res = await api.get('/exchanges/daily-rates/suggest/');
-      setSuggest(res.data);
-      setForm((prev) => ({
-        ...prev,
-        usd_bs: res.data.usd_bs ?? prev.usd_bs ?? '',
-        eur_bs: res.data.eur_bs ?? prev.eur_bs ?? '',
-        usdt_bs: res.data.usdt_bs ?? prev.usdt_bs ?? '',
-      }));
-    } catch {
-      /* sin red: formulario queda manual */
-    } finally {
-      setSuggesting(false);
-    }
-  }, []);
+  const load = useCallback(
+    (force = false) => {
+      const reqId = ++reqRef.current;
+      return Promise.all([
+        getCached('/exchanges/daily-rates/', { params: { page } }, { ttl: 10000, force }),
+        getCached('/exchanges/daily-rates/series/', { params: { days: 30 } }, { ttl: 30000, force }),
+      ])
+        .then(([listRes, seriesRes]) => {
+          if (reqId !== reqRef.current) return;
+          setRows(listRes.data.results || listRes.data);
+          setCount(listRes.data.count ?? listRes.data.length);
+          setSeries(seriesRes.data);
+        })
+        .catch((err) => {
+          if (!isCanceled(err)) notify(errorMessage(err), 'danger');
+        })
+        .finally(() => {
+          if (reqId === reqRef.current) setLoading(false);
+        });
+    },
+    [page, notify]
+  );
+
+  const loadSuggest = useCallback(
+    (force = false) =>
+      getCached('/exchanges/daily-rates/suggest/', {}, { ttl: 300000, force })
+        .then((res) => {
+          setSuggest(res.data);
+          setForm((prev) => ({
+            ...prev,
+            usd_bs: res.data.usd_bs ?? prev.usd_bs ?? '',
+            eur_bs: res.data.eur_bs ?? prev.eur_bs ?? '',
+            usdt_bs: res.data.usdt_bs ?? prev.usdt_bs ?? '',
+          }));
+        })
+        .catch(() => {
+          /* sin red: el formulario queda manual */
+        })
+        .finally(() => setSuggesting(false)),
+    []
+  );
 
   useEffect(() => {
     load();
     loadSuggest();
   }, [load, loadSuggest]);
 
-  const existingToday = useMemo(() => rows.find((r) => r.date === new Date().toISOString().slice(0, 10)), [rows]);
+  const existingToday = useMemo(
+    () => rows.find((r) => r.date === new Date().toISOString().slice(0, 10)),
+    [rows]
+  );
 
   const saveToday = async (e) => {
     e.preventDefault();
@@ -96,6 +115,7 @@ export default function Exchanges() {
       });
       setSavedFlash(true);
       setTimeout(() => setSavedFlash(false), 1500);
+      notify('Registro de hoy guardado', 'success');
       load();
     } catch (err) {
       setError(errorMessage(err));
@@ -115,7 +135,6 @@ export default function Exchanges() {
     setError('');
     setEditFormOpen(true);
   };
-  const [editFormOpen, setEditFormOpen] = useState(false);
 
   const saveEdit = async () => {
     setEditSaving(true);
@@ -124,6 +143,7 @@ export default function Exchanges() {
       await api.patch(`/exchanges/daily-rates/${editRow.id}/`, editForm);
       setEditFormOpen(false);
       setEditRow(null);
+      notify('Registro actualizado', 'success');
       load();
     } catch (err) {
       setError(errorMessage(err));
@@ -132,50 +152,65 @@ export default function Exchanges() {
     }
   };
 
-  const remove = async (id) => {
-    if (!confirm('¿Eliminar este registro?')) return;
-    await api.delete(`/exchanges/daily-rates/${id}/`);
-    load();
+  const remove = async (row) => {
+    if (!window.confirm(`¿Eliminar el registro del ${row.date}?`)) return;
+    try {
+      await api.delete(`/exchanges/daily-rates/${row.id}/`);
+      notify('Registro eliminado', 'success');
+      load();
+    } catch (err) {
+      notify(errorMessage(err), 'danger');
+    }
   };
 
-  const chartData = useMemo(() => {
-    const arr = [...series].reverse();
-    return arr.map((r) => ({ ...r, label: r.date.slice(5) }));
-  }, [series]);
+  const chartData = useMemo(
+    () =>
+      [...series]
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .map((r) => ({ ...r, label: r.date.slice(5) })),
+    [series]
+  );
 
   const rowsAsc = useMemo(() => [...rows], [rows]);
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
 
   return (
-    <div className="space-y-6 animate-fade-up">
-      <header className="flex items-center justify-between gap-4 flex-wrap">
+    <div className="page animate-fade-up">
+      <header className="page-head">
         <div>
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-ink">Cambios de moneda</h1>
-          <p className="text-sm text-mote mt-1">
-            Control diario · <span className="text-violet-300 font-medium">BCV dólar</span>,{' '}
-            <span className="text-violet-300 font-medium">BCV euro</span> y{' '}
-            <span className="text-emerald-300 font-medium">Binance P2P USDT→Bs (venta)</span>
+          <h1>Cambios de moneda</h1>
+          <p className="page-sub">
+            Control diario · <span className="highlight">BCV dólar</span>{' '}
+            <span className="highlight highlight--pink">BCV euro</span> y{' '}
+            <span className="highlight highlight--mint">Binance P2P USDT→Bs (venta)</span>
           </p>
         </div>
-        <Button variant="ghost" onClick={loadSuggest} loading={suggesting}>
-          <RefreshCw size={15} className={suggesting ? 'animate-spin' : ''} />
-          Sugerir del día
-        </Button>
+        <div className="page-actions">
+          <Button variant="ghost" onClick={() => { setSuggesting(true); loadSuggest(true); }} loading={suggesting}>
+            <RefreshCw size={15} aria-hidden="true" />
+            Sugerir del día
+          </Button>
+        </div>
       </header>
 
-      <section className={`glass p-6 shadow-lift ${savedFlash ? 'pay-flash' : ''}`}>
-        <div className="flex items-center justify-between mb-5">
+      <section
+        className={`nb-card nb-card--primary ${savedFlash ? 'pay-flash' : ''}`}
+        aria-labelledby="today-title"
+      >
+        <div className="card-head">
           <div>
-            <h2 className="font-display text-lg font-semibold tracking-tight inline-flex items-center gap-2">
-              <CalendarDays size={18} className="text-violet-300" />
-              Registro de hoy
+            <h2 id="today-title" className="inline-title">
+              <CalendarDays size={19} aria-hidden="true" /> Registro de hoy
             </h2>
-            {existingToday && (
-              <p className="text-xs text-emerald-300 mt-1">Ya existe un registro para hoy — guardar lo actualiza.</p>
+            {existingToday ? (
+              <p className="today-note">Ya existe un registro para hoy — guardar lo actualiza.</p>
+            ) : (
+              <p className="today-note">
+                Captura de {new Date().toLocaleDateString('es-VE', { weekday: 'long', day: 'numeric', month: 'long' })}
+              </p>
             )}
-            {!existingToday && <p className="text-xs text-mote mt-1">Captura de {new Date().toLocaleDateString('es-VE', { weekday: 'long', day: 'numeric', month: 'long' })}</p>}
           </div>
-          <span className="text-[11px] text-faint">
+          <span className="sources-note">
             {existingToday
               ? `fuentes: ${existingToday.sources.replace('dolarapi', 've.dolarapi.com')}`
               : suggest?.sources
@@ -184,99 +219,141 @@ export default function Exchanges() {
           </span>
         </div>
 
-        <form onSubmit={saveToday} className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Field label="BCV — Dólar (Bs)" hint="Tasa oficial de ve.dolarapi.com">
-            <Input type="number" step="0.0001" min="0" value={form.usd_bs} onChange={(e) => setForm({ ...form, usd_bs: e.target.value })} placeholder="804,81" required />
-          </Field>
-          <Field label="BCV — Euro (Bs)" hint="Tasa oficial de ve.dolarapi.com">
-            <Input type="number" step="0.0001" min="0" value={form.eur_bs} onChange={(e) => setForm({ ...form, eur_bs: e.target.value })} placeholder="932,81" />
-          </Field>
-          <Field label="Binance P2P — USDT→Bs (venta)" hint="Promedio de los últimos 10 anuncios de venta">
-            <Input type="number" step="0.0001" min="0" value={form.usdt_bs} onChange={(e) => setForm({ ...form, usdt_bs: e.target.value })} placeholder="973,00" required />
-          </Field>
-          <Field label="Notas" hint="Opcional" className="sm:col-span-2">
-            <Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="ej. cambio subió por el préstamo..." />
-          </Field>
-          <div className="flex items-end gap-2">
-            <Button type="submit" variant="emerald" className="w-full" loading={saving}>
-              <Save size={15} /> Guardar registro
+        <form onSubmit={saveToday}>
+          <div className="form-grid form-grid--3">
+            <Field label="BCV — Dólar (Bs)" hint="Tasa oficial de ve.dolarapi.com">
+              <Input
+                type="number"
+                step="0.0001"
+                min="0"
+                value={form.usd_bs}
+                onChange={(e) => setForm({ ...form, usd_bs: e.target.value })}
+                placeholder="804,81"
+                required
+              />
+            </Field>
+            <Field label="BCV — Euro (Bs)" hint="Tasa oficial de ve.dolarapi.com">
+              <Input
+                type="number"
+                step="0.0001"
+                min="0"
+                value={form.eur_bs}
+                onChange={(e) => setForm({ ...form, eur_bs: e.target.value })}
+                placeholder="932,81"
+              />
+            </Field>
+            <Field label="Binance P2P — USDT→Bs (venta)" hint="Promedio de los últimos 10 anuncios de venta">
+              <Input
+                type="number"
+                step="0.0001"
+                min="0"
+                value={form.usdt_bs}
+                onChange={(e) => setForm({ ...form, usdt_bs: e.target.value })}
+                placeholder="973,00"
+                required
+              />
+            </Field>
+          </div>
+          <div className="form-note-row">
+            <Field label="Notas" hint="Opcional">
+              <Input
+                value={form.notes}
+                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                placeholder="ej. cambio subió por el préstamo…"
+              />
+            </Field>
+            <Button type="submit" variant="dark" className="w-full" loading={saving}>
+              <Save size={15} aria-hidden="true" /> Guardar registro
             </Button>
           </div>
-          {error && <p className="text-sm text-rose-400 sm:col-span-3">{error}</p>}
+          {error && <p className="form-error" role="alert" style={{ marginTop: '0.9rem' }}>{error}</p>}
         </form>
       </section>
 
-      <section className="glass p-6 shadow-lift">
-        <div className="flex items-center justify-between mb-5">
-          <h2 className="font-display text-lg font-semibold tracking-tight">Evolución (últimos 30 días)</h2>
-          <span className="text-xs text-faint">Bs por unidad</span>
+      <section className="nb-card" aria-labelledby="evo-title">
+        <div className="card-head">
+          <h2 id="evo-title">Evolución (últimos 30 días)</h2>
+          <span className="section-label">Bs por unidad</span>
         </div>
         {series.length >= 2 ? (
-          <div className="h-[280px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={chartData} margin={{ top: 4, right: 8, left: -14, bottom: 0 }}>
-                <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
-                <XAxis dataKey="label" tick={{ fill: '#808ba4', fontSize: 11 }} axisLine={false} tickLine={false} dy={6} />
-                <YAxis tick={{ fill: '#808ba4', fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={(v) => `${v.toFixed(0)}`} domain={['auto', 'auto']} />
-                <Tooltip
-                  contentStyle={{ background: '#121827', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12, fontSize: 12, color: '#e8ecf4' }}
-                  labelStyle={{ color: '#96a2b8', fontWeight: 600 }}
-                  formatter={(value, name) => [Number(value).toFixed(4) + ' Bs', name]}
-                />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Line type="monotone" name="BCV Dólar" dataKey="usd_bs" stroke="#8b5cf6" strokeWidth={2.2} dot={false} connectNulls />
-                <Line type="monotone" name="BCV Euro" dataKey="eur_bs" stroke="#38bdf8" strokeWidth={1.8} dot={false} connectNulls />
-                <Line type="monotone" name="P2P USDT" dataKey="usdt_bs" stroke="#34d399" strokeWidth={2.4} dot={false} connectNulls />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
+          <RateLinesChart
+            data={chartData}
+            height={280}
+            reducedMotion={reducedMotion}
+            ariaLabel="Gráfico de líneas con la evolución de las tasas: BCV dólar, BCV euro y P2P USDT en bolívares por unidad durante los últimos 30 días."
+          />
+        ) : loading ? (
+          <PanelLoader text="Cargando serie de tasas…" />
         ) : (
           <EmptyState icon={Landmark} title="Sin suficiente historial" text="El gráfico aparecerá al registrar de 2 días en adelante." />
         )}
       </section>
 
-      <section className="glass overflow-hidden shadow-lift">
-        <div className="px-6 py-4 border-b border-line flex items-center justify-between">
-          <h2 className="font-display text-lg font-semibold tracking-tight">Histórico diario</h2>
-          <span className="text-xs text-faint">{count} registros</span>
+      <section className="panel" aria-labelledby="hist-title">
+        <div className="panel__head">
+          <h2 id="hist-title">Histórico diario</h2>
+          <span className="section-label">{count} registros</span>
         </div>
-        {rowsAsc.length === 0 ? (
+        {loading ? (
+          <PanelLoader text="Cargando histórico…" />
+        ) : rowsAsc.length === 0 ? (
           <EmptyState icon={Landmark} title="Sin registros" text="Guarda el primer registro del día para empezar el control." />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-sm">
+          <>
+          <p className="table-hint">Desliza horizontalmente para ver todas las columnas →</p>
+          <div className="table-wrap">
+            <table className="table" style={{ minWidth: 780 }}>
+              <caption className="sr-only">Histórico diario de tasas de cambio</caption>
               <thead>
-                <tr className="text-left text-xs uppercase tracking-wider text-faint border-b border-line">
-                  <th className="px-6 py-3.5 font-semibold">Fecha</th>
-                  <th className="px-6 py-3.5 font-semibold text-right">BCV Dólar</th>
-                  <th className="px-6 py-3.5 font-semibold text-right">BCV Euro</th>
-                  <th className="px-6 py-3.5 font-semibold text-right">P2P USDT</th>
-                  <th className="px-6 py-3.5 font-semibold">Δ vs ayer</th>
-                  <th className="px-6 py-3.5 font-semibold"></th>
+                <tr>
+                  <th scope="col">Fecha</th>
+                  <th scope="col" className="th-right">BCV Dólar</th>
+                  <th scope="col" className="th-right">BCV Euro</th>
+                  <th scope="col" className="th-right">P2P USDT</th>
+                  <th scope="col">Δ vs ayer</th>
+                  <th scope="col" className="th-right"><span className="sr-only">Acciones</span></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line">
+              <tbody>
                 {rowsAsc.map((r) => (
-                  <tr key={r.id} className="hover:bg-white/5 transition">
-                    <td className="px-6 py-3.5">
-                      <span className="font-medium text-ink">
-                        {new Date(r.date + 'T00:00:00').toLocaleDateString('es-VE', { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit' })}
+                  <tr key={r.id}>
+                    <td>
+                      <span style={{ fontWeight: 700 }}>
+                        {new Date(r.date + 'T00:00:00').toLocaleDateString('es-VE', {
+                          weekday: 'short', day: 'numeric', month: 'short', year: '2-digit',
+                        })}
                       </span>
-                      {r.notes && <span className="block text-xs text-faint mt-0.5">{r.notes}</span>}
+                      {r.notes && <span className="entity-card__note" style={{ display: 'block', marginTop: '0.15rem' }}>{r.notes}</span>}
                     </td>
-                    <td className="px-6 py-3.5 numeric text-right text-ink">{fmt(r.usd_bs)}</td>
-                    <td className="px-6 py-3.5 numeric text-right text-ink">{fmt(r.eur_bs)}</td>
-                    <td className="px-6 py-3.5 numeric text-right font-semibold text-emerald-300">{fmt(r.usdt_bs)}</td>
-                    <td className="px-6 py-3.5">
-                      <span className="flex items-center gap-3">
+                    <td className="cell-num">{fmt(r.usd_bs)}</td>
+                    <td className="cell-num">{fmt(r.eur_bs)}</td>
+                    <td className="cell-num" style={{ fontWeight: 800 }}>{fmt(r.usdt_bs)}</td>
+                    <td>
+                      <span className="delta-group">
                         <Delta value={r.delta_usd} />
-                        <span className="text-[11px] text-faint">USDT: <Delta value={r.delta_usdt} /></span>
+                        <span className="delta-label">USDT: <Delta value={r.delta_usdt} /></span>
                       </span>
                     </td>
-                    <td className="px-6 py-3.5">
-                      <span className="flex justify-end gap-1">
-                        <button onClick={() => openEdit(r)} aria-label="Editar" className="h-8 w-8 grid place-items-center rounded-lg text-faint hover:text-ink hover:bg-white/10 transition"><Pencil size={14} /></button>
-                        <button onClick={() => remove(r.id)} aria-label="Eliminar" className="h-8 w-8 grid place-items-center rounded-lg text-faint hover:text-rose-400 hover:bg-rose-500/10 transition"><Trash2 size={14} /></button>
+                    <td className="cell-actions">
+                      <span className="row-actions">
+                        <button
+                          type="button"
+                          onClick={() => openEdit(r)}
+                          aria-label={`Editar registro del ${r.date}`}
+                          title="Editar"
+                          className="icon-btn"
+                        >
+                          <Pencil size={15} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => remove(r)}
+                          aria-label={`Eliminar registro del ${r.date}`}
+                          title="Eliminar"
+                          className="icon-btn icon-btn--danger"
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
                       </span>
                     </td>
                   </tr>
@@ -284,13 +361,14 @@ export default function Exchanges() {
               </tbody>
             </table>
           </div>
+          </>
         )}
-        <Pager page={page} pages={pages} count={count} onPage={setPage} itemLabel="registros" />
+        {!loading && <Pager page={page} pages={pages} count={count} onPage={setPage} itemLabel="registros" />}
       </section>
 
       <Modal open={editFormOpen} onClose={() => setEditFormOpen(false)} title={`Editar registro ${editRow ? editRow.date : ''}`}>
-        <form onSubmit={(e) => { e.preventDefault(); saveEdit(); }} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+        <form onSubmit={(e) => { e.preventDefault(); saveEdit(); }} className="form-grid">
+          <div className="form-grid form-grid--2">
             <Field label="BCV Dólar (Bs)">
               <Input type="number" step="0.0001" min="0" value={editForm.usd_bs} onChange={(e) => setEditForm({ ...editForm, usd_bs: e.target.value })} />
             </Field>
@@ -304,9 +382,9 @@ export default function Exchanges() {
           <Field label="Notas">
             <Input value={editForm.notes} onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} />
           </Field>
-          {error && <p className="text-sm text-rose-400">{error}</p>}
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="ghost" onClick={() => setEditFormOpen(false)}>Cancelar</Button>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <div className="modal__actions">
+            <Button variant="ghost" onClick={() => setEditFormOpen(false)}>Cancelar</Button>
             <Button type="submit" loading={editSaving}>Guardar</Button>
           </div>
         </form>

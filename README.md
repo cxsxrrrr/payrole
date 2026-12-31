@@ -7,7 +7,7 @@ Sistema personal para gestionar pagos entrantes y salientes, expensas, servicios
 ```
 payrole/
 ├── PRODUCT.md          # Contexto de producto (impeccable)
-├── DESIGN.md           # Sistema de diseño (dark fintech premium)
+├── DESIGN.md           # Sistema de diseño (neobrutalista, skill neobrutalist-web)
 ├── backend/            # Django 5 + Django REST Framework
 │   ├── accounts/       # Usuarios (email, registro, password) + cuentas/billeteras
 │   ├── transactions/   # Ingresos/gastos + categorías
@@ -16,7 +16,8 @@ payrole/
 │   ├── payments/       # Métodos (tarjeta/PayPal) + pagos procesados
 │   ├── reminders/      # Recordatorios (auto-generados + CRUD)
 │   └── dashboard/      # Resumen, flujo mensual, próximos pagos
-└── frontend/           # React 19 + Vite + Tailwind 3 + Recharts
+└── frontend/           # React 19 + Vite 8 + CSS neobrutalista propio (Lexend local) + Recharts
+    ├── src/index.css   # tokens --nb-* y componentes (sin Tailwind)
     └── src/pages/      # auth, Dashboard, Transactions, Services, Exchanges, Payments, Reminders, Accounts
 ```
 
@@ -111,6 +112,22 @@ Pestaña **Calendario**: vista mensual con servicios, pagos pendientes y
 recordatorios (chips de colores), navegación de meses, botón "Hoy",
 costo estimado del mes en servicios y lista de próximos eventos.
 Endpoint: `GET /api/dashboard/calendar/?month=YYYY-MM`.
+
+## Rendimiento
+
+**Frontend**
+- Gráficas SVG propias (`src/components/charts.jsx`, sin Recharts): ~100 KB gzip menos de JS y carga inicial del dashboard un ~43 % más ligera.
+- Caché en memoria para GET (`getCached` en `src/api/axios.js`): deduplica peticiones en vuelo, TTL de 10–60 s y se invalida automáticamente con cualquier mutación (POST/PATCH/DELETE).
+- Búsqueda de transacciones con debounce (300 ms) y peticiones cancelables (`AbortSignal`); guardas contra respuestas fuera de orden.
+- Chunks vendor separados (`vendor-react`, `vendor-clerk`, `vendor-http`) para cachear entre despliegues; prefetch en reposo de las rutas lazy y `preconnect` a la API.
+
+**Backend**
+- `DashboardSummaryView` y `CalendarEventsView` sin N+1: agregados agrupados en SQL (flujo mensual en 1 consulta), totales pendientes por cuenta en 1 consulta y filtros de fecha en base de datos. El resumen del dashboard se resuelve en ~10 consultas constantes.
+- Índices compuestos en transacciones, cuentas, servicios, pagos, recordatorios y tasas (ver migraciones nuevas; ejecutar `python manage.py migrate` al desplegar).
+- Caché de APIs externas (dolarapi 10 min, Binance P2P 5 min, ticker 30 s) con `requests.Session`; `suggest` hace un solo fetch externo por petición.
+- `GZipMiddleware`, conexiones persistentes (`CONN_MAX_AGE`), SQLite en modo WAL + `synchronous=NORMAL`, y renderer JSON únicamente en producción.
+- Procesos por lotes en recordatorios (`bulk_create`) y operaciones contables atómicas (`transaction.atomic`).
+- Caché configurable: `CACHE_URL=redis://…` usa Redis; si no, LocMem.
 
 ## Notas
 

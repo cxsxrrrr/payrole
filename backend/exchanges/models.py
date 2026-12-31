@@ -62,6 +62,9 @@ class ExchangeRate(models.Model):
 
     class Meta:
         ordering = ['-date']
+        indexes = [
+            models.Index(fields=['pair', '-date'], name='rate_pair_date_idx'),
+        ]
 
     def __str__(self):
         return f"{self.pair}: {self.rate}"
@@ -90,6 +93,9 @@ class ExchangeOperation(models.Model):
 
     class Meta:
         ordering = ['-date']
+        indexes = [
+            models.Index(fields=['user', 'status', 'date'], name='op_user_status_date_idx'),
+        ]
 
     def __str__(self):
         return f"{self.operation_type} {self.amount} {self.pair}"

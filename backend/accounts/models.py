@@ -34,6 +34,9 @@ class Account(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['user', 'currency'], name='acc_user_currency_idx'),
+        ]
 
     def __str__(self):
         return f"{self.name} ({self.currency})"

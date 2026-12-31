@@ -51,6 +51,9 @@ class Payment(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['user', 'status', 'created_at'], name='pay_user_status_created_idx'),
+        ]
 
     def __str__(self):
         return f"{self.amount} {self.currency} - {self.payment_method}"

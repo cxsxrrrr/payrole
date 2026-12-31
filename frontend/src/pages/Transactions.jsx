@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
-import api, { errorMessage } from '../api/axios';
-import { Badge, Button, EmptyState, Field, Input, Modal, Select, Textarea, Pager } from '../components/ui';
+import { useEffect, useState } from 'react';
+import api, { errorMessage, getCached, isCanceled } from '../api/axios';
+import { Badge, Button, EmptyState, Field, Input, Modal, PanelLoader, Select, Textarea, Pager } from '../components/ui';
+import { useToast } from '../components/toast-context';
+import useDebouncedValue from '../hooks/useDebouncedValue';
 import { ArrowRightLeft, Plus, Search, Trash2, Pencil, Coins } from 'lucide-react';
 
 function fmtAmount(v) {
   return Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
+
+const STATUS_LABEL = { completed: 'Completado', pending: 'Pendiente', cancelled: 'Cancelado' };
 
 const emptyForm = {
   transaction_type: 'expense',
@@ -20,6 +24,7 @@ const emptyForm = {
 const PAGE_SIZE = 10;
 
 export default function Transactions() {
+  const notify = useToast();
   const [list, setList] = useState([]);
   const [accounts, setAccounts] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -28,6 +33,7 @@ export default function Transactions() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [count, setCount] = useState(0);
+  const [reloadKey, setReloadKey] = useState(0);
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
@@ -37,36 +43,44 @@ export default function Transactions() {
   const [paySaving, setPaySaving] = useState(false);
   const [payError, setPayError] = useState('');
 
-  const load = () =>
-    Promise.all([
-      api.get('/transactions/transactions/', { params: { page } }).then((r) => {
-        setList(r.data.results || r.data);
-        setCount(r.data.count ?? r.data.length);
-      }),
-      api.get('/accounts/accounts/').then((r) => setAccounts(r.data.results || r.data)),
-      api.get('/transactions/categories/').then((r) => setCategories(r.data.results || r.data)),
-    ]).finally(() => setLoading(false));
+  const reload = () => setReloadKey((k) => k + 1);
+  const debouncedSearch = useDebouncedValue(search, 300);
 
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    api
-      .get('/transactions/transactions/', { params: { page, transaction_type: typeFilter || undefined, search: search || undefined } })
+    const controller = new AbortController();
+    getCached(
+      '/transactions/transactions/',
+      {
+        params: { page, transaction_type: typeFilter || undefined, search: debouncedSearch || undefined },
+        signal: controller.signal,
+      },
+      { ttl: 10000 }
+    )
       .then((r) => {
-        if (cancelled) return;
         setList(r.data.results || r.data);
         setCount(r.data.count ?? r.data.length);
       })
-      .finally(() => !cancelled && setLoading(false));
-    return () => { cancelled = true; };
-  }, [page, typeFilter, search]);
+      .catch((err) => {
+        if (!isCanceled(err)) notify(errorMessage(err), 'danger');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [page, typeFilter, debouncedSearch, reloadKey, notify]);
 
   useEffect(() => {
-    api.get('/accounts/accounts/').then((r) => setAccounts(r.data.results || r.data));
-    api.get('/transactions/categories/').then((r) => setCategories(r.data.results || r.data));
+    getCached('/accounts/accounts/', {}, { ttl: 60000 })
+      .then((r) => setAccounts(r.data.results || r.data))
+      .catch(() => {});
+    getCached('/transactions/categories/', {}, { ttl: 60000 })
+      .then((r) => setCategories(r.data.results || r.data))
+      .catch(() => {});
   }, []);
 
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
+  const hasFilters = Boolean(search || typeFilter);
+  const isDebouncing = search !== debouncedSearch;
 
   const openCreate = (type = 'expense') => {
     setForm({ ...emptyForm, transaction_type: type, account: accounts[0]?.id || '', date: new Date().toISOString().slice(0, 16) });
@@ -97,7 +111,8 @@ export default function Transactions() {
       if (form.id) await api.patch(`/transactions/transactions/${form.id}/`, payload);
       else await api.post('/transactions/transactions/', payload);
       setModal(null);
-      load();
+      notify(form.id ? 'Transacción actualizada' : 'Transacción creada', 'success');
+      reload();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -105,10 +120,15 @@ export default function Transactions() {
     }
   };
 
-  const remove = async (id) => {
-    if (!confirm('¿Eliminar esta transacción?')) return;
-    await api.delete(`/transactions/transactions/${id}/`);
-    load();
+  const remove = async (t) => {
+    if (!window.confirm(`¿Eliminar la transacción «${t.description}»?`)) return;
+    try {
+      await api.delete(`/transactions/transactions/${t.id}/`);
+      notify('Transacción eliminada', 'success');
+      reload();
+    } catch (err) {
+      notify(errorMessage(err), 'danger');
+    }
   };
 
   const openPay = (t) => {
@@ -126,7 +146,8 @@ export default function Transactions() {
         notes: payForm.notes,
       });
       setPayTx(null);
-      load();
+      notify('Abono registrado', 'success');
+      reload();
     } catch (err) {
       setPayError(errorMessage(err));
     } finally {
@@ -135,37 +156,43 @@ export default function Transactions() {
   };
 
   return (
-    <div className="space-y-6 animate-fade-up">
-      <header className="flex items-center justify-between gap-4 flex-wrap">
+    <div className="page animate-fade-up">
+      <header className="page-head">
         <div>
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-ink">Transacciones</h1>
-          <p className="text-sm text-mote mt-1">{count} movimientos</p>
+          <h1>Transacciones</h1>
+          <p className="page-sub">{count} movimientos registrados</p>
         </div>
-        <div className="flex gap-2">
-          <Button variant="emerald" onClick={() => openCreate('income')}><ArrowRightLeft size={16} /> Ingreso</Button>
-          <Button variant="primary" onClick={() => openCreate('expense')}><Plus size={16} /> Gasto</Button>
+        <div className="page-actions">
+          <Button variant="emerald" onClick={() => openCreate('income')}>
+            <ArrowRightLeft size={16} aria-hidden="true" /> Ingreso
+          </Button>
+          <Button variant="primary" onClick={() => openCreate('expense')}>
+            <Plus size={16} aria-hidden="true" /> Gasto
+          </Button>
         </div>
       </header>
 
-      <div className="flex gap-3 flex-wrap items-center">
-        <div className="relative flex-1 min-w-[220px] max-w-sm">
-          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" />
+      <div className="toolbar">
+        <div className="search-box" aria-busy={isDebouncing}>
+          <Search size={16} aria-hidden="true" />
           <Input
+            type="search"
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            placeholder="Buscar por descripción..."
-            className="pl-9"
+            placeholder="Buscar por descripción…"
+            aria-label="Buscar transacciones por descripción"
+            className="nb-input--icon"
           />
+          {isDebouncing && <span className="spinner search-spinner" aria-hidden="true" />}
         </div>
-        <div className="flex rounded-xl border border-line overflow-hidden">
+        <div className="segmented" role="group" aria-label="Filtrar por tipo de movimiento">
           {[['', 'Todas'], ['income', 'Ingresos'], ['expense', 'Gastos']].map(([v, label]) => (
             <button
               key={v}
-              onClick={() => { setTypeFilter(v); setPage(1); }}
+              type="button"
+              onClick={() => { setLoading(true); setTypeFilter(v); setPage(1); }}
               aria-pressed={typeFilter === v}
-              className={`h-10 px-4 text-sm font-medium transition ${
-                typeFilter === v ? 'bg-violet-600/20 text-violet-200' : 'text-mote hover:text-ink bg-white/5'
-              }`}
+              className="seg-btn"
             >
               {label}
             </button>
@@ -173,52 +200,88 @@ export default function Transactions() {
         </div>
       </div>
 
-      <div className="glass overflow-hidden shadow-lift">
+      <div className="panel">
         {loading ? (
-          <div className="p-10 text-center text-mote text-sm">Cargando...</div>
+          <PanelLoader text="Cargando movimientos…" />
         ) : list.length === 0 ? (
-          <EmptyState icon={ArrowRightLeft} title="Sin movimientos" text="Registra tu primer ingreso o gasto." />
+          <EmptyState
+            icon={ArrowRightLeft}
+            title={hasFilters ? 'Sin resultados' : 'Sin movimientos'}
+            text={hasFilters ? 'Prueba con otro término de búsqueda o cambia el filtro.' : 'Registra tu primer ingreso o gasto.'}
+            action={!hasFilters && (
+              <Button onClick={() => openCreate('expense')}>
+                <Plus size={16} aria-hidden="true" /> Nuevo gasto
+              </Button>
+            )}
+          />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-sm">
+          <>
+          <p className="table-hint">Desliza horizontalmente para ver todas las columnas →</p>
+          <div className="table-wrap">
+            <table className="table">
+              <caption className="sr-only">Listado de transacciones</caption>
               <thead>
-                <tr className="border-b border-line text-left text-xs uppercase tracking-wider text-faint">
-                  <th className="px-5 py-4 font-semibold">Fecha</th>
-                  <th className="px-5 py-4 font-semibold">Descripción</th>
-                  <th className="px-5 py-4 font-semibold">Categoría</th>
-                  <th className="px-5 py-4 font-semibold">Cuenta</th>
-                  <th className="px-5 py-4 font-semibold text-right">Monto</th>
-                  <th className="px-5 py-4 font-semibold">Estado</th>
-                  <th className="px-5 py-4 font-semibold"></th>
+                <tr>
+                  <th scope="col">Fecha</th>
+                  <th scope="col">Descripción</th>
+                  <th scope="col">Categoría</th>
+                  <th scope="col">Cuenta</th>
+                  <th scope="col" className="th-right">Monto</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col" className="th-right"><span className="sr-only">Acciones</span></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line">
+              <tbody>
                 {list.map((t) => (
-                  <tr key={t.id} className="group hover:bg-white/5 transition">
-                    <td className="px-5 py-3.5 text-mote whitespace-nowrap">
+                  <tr key={t.id}>
+                    <td className="cell-muted">
                       {new Date(t.date).toLocaleDateString('es-VE', { day: 'numeric', month: 'short' })}
                     </td>
-                    <td className="px-5 py-3.5 font-medium text-ink max-w-[280px] truncate">{t.description}</td>
-                    <td className="px-5 py-3.5 text-mote">{t.category_name || '—'}</td>
-                    <td className="px-5 py-3.5 text-mote">{t.account_name || '—'}</td>
-                    <td className={`px-5 py-3.5 numeric text-right font-semibold whitespace-nowrap ${t.transaction_type === 'income' ? 'text-emerald-300' : 'text-rose-300'}`}>
-                      {t.transaction_type === 'income' ? '+' : '−'} {fmtAmount(t.amount)}
+                    <td className="cell-truncate" title={t.description}>{t.description}</td>
+                    <td className="cell-muted">{t.category_name || '—'}</td>
+                    <td className="cell-muted">{t.account_name || '—'}</td>
+                    <td className="cell-num">
+                      <span className={`amount-pill ${t.transaction_type === 'income' ? 'amount-pill--in' : 'amount-pill--out'}`}>
+                        {t.transaction_type === 'income' ? '+' : '−'} {fmtAmount(t.amount)}
+                      </span>
                     </td>
-                    <td className="px-5 py-3.5">
+                    <td>
                       <Badge tone={t.status === 'completed' ? 'emerald' : t.status === 'pending' ? 'amber' : 'neutral'}>
-                        {t.status}
+                        {STATUS_LABEL[t.status] || t.status}
                         {t.status === 'pending' && t.paid_amount > 0 && ` · ${((t.paid_amount / t.amount) * 100).toFixed(0)}%`}
                       </Badge>
                     </td>
-                    <td className="px-5 py-3.5">
-                      <span className="flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition">
+                    <td className="cell-actions">
+                      <span className="row-actions">
                         {t.status === 'pending' && (
-                          <button onClick={() => openPay(t)} aria-label="Abonar" title="Abonar parcial" className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg text-faint hover:text-amber-300 hover:bg-amber-400/10 transition text-xs font-medium">
-                            <Coins size={14} /> Abonar
-                          </button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => openPay(t)}
+                            aria-label={`Abonar a ${t.description}`}
+                            title="Abonar parcial"
+                          >
+                            <Coins size={14} aria-hidden="true" /> Abonar
+                          </Button>
                         )}
-                        <button onClick={() => openEdit(t)} aria-label="Editar" className="h-8 w-8 grid place-items-center rounded-lg text-faint hover:text-ink hover:bg-white/10"><Pencil size={14} /></button>
-                        <button onClick={() => remove(t.id)} aria-label="Eliminar" className="h-8 w-8 grid place-items-center rounded-lg text-faint hover:text-rose-400 hover:bg-rose-500/10"><Trash2 size={14} /></button>
+                        <button
+                          type="button"
+                          onClick={() => openEdit(t)}
+                          aria-label={`Editar transacción: ${t.description}`}
+                          title="Editar"
+                          className="icon-btn"
+                        >
+                          <Pencil size={15} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => remove(t)}
+                          aria-label={`Eliminar transacción: ${t.description}`}
+                          title="Eliminar"
+                          className="icon-btn icon-btn--danger"
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
                       </span>
                     </td>
                   </tr>
@@ -226,14 +289,23 @@ export default function Transactions() {
               </tbody>
             </table>
           </div>
+          </>
         )}
-        {!loading && <Pager page={page} pages={pages} count={count} onPage={setPage} itemLabel="movimientos" />}
+        {!loading && (
+          <Pager
+            page={page}
+            pages={pages}
+            count={count}
+            onPage={(p) => { setLoading(true); setPage(p); }}
+            itemLabel="movimientos"
+          />
+        )}
       </div>
 
-      <Modal open={modal} onClose={() => setModal(null)} title={form.id ? 'Editar transacción' : 'Nueva transacción'}>
-        <form onSubmit={(e) => { e.preventDefault(); save(); }} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Tipo" error={error}>
+      <Modal open={modal !== null} onClose={() => setModal(null)} title={form.id ? 'Editar transacción' : 'Nueva transacción'}>
+        <form onSubmit={(e) => { e.preventDefault(); save(); }} className="form-grid">
+          <div className="form-grid form-grid--2">
+            <Field label="Tipo">
               <Select
                 value={form.transaction_type}
                 onChange={(e) => setForm({ ...form, transaction_type: e.target.value })}
@@ -251,20 +323,38 @@ export default function Transactions() {
             </Field>
           </div>
           <Field label="Descripción">
-            <Textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} required placeholder="ej. Nómina, supermercado..." />
+            <Textarea
+              rows={2}
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              required
+              placeholder="ej. Nómina, supermercado…"
+            />
           </Field>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="form-grid form-grid--2">
             <Field label="Monto">
-              <Input type="number" step="any" min="0.00000001" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
+              <Input
+                type="number"
+                step="any"
+                min="0.00000001"
+                value={form.amount}
+                onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                required
+              />
             </Field>
             <Field label="Fecha">
-              <Input type="datetime-local" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} required />
+              <Input
+                type="datetime-local"
+                value={form.date}
+                onChange={(e) => setForm({ ...form, date: e.target.value })}
+                required
+              />
             </Field>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="form-grid form-grid--2">
             <Field label="Cuenta">
               <Select value={form.account} onChange={(e) => setForm({ ...form, account: e.target.value })} required>
-                <option value="">Selecciona...</option>
+                <option value="">Selecciona…</option>
                 {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}
               </Select>
             </Field>
@@ -275,41 +365,54 @@ export default function Transactions() {
               </Select>
             </Field>
           </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="ghost" onClick={() => setModal(null)}>Cancelar</Button>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <div className="modal__actions">
+            <Button variant="ghost" onClick={() => setModal(null)}>Cancelar</Button>
             <Button type="submit" loading={saving}>{form.id ? 'Guardar' : 'Crear'}</Button>
           </div>
         </form>
       </Modal>
 
       <Modal open={!!payTx} onClose={() => setPayTx(null)} title={`Abonar a: ${payTx?.description || ''}`}>
-        <form onSubmit={(e) => { e.preventDefault(); savePartial(); }} className="space-y-4">
-          <div className="rounded-xl border border-line bg-white/5 p-4 text-sm">
-            <div className="flex justify-between">
-              <span className="text-mote">Monto total</span>
-              <span className="numeric font-semibold text-ink">{fmtAmount(payTx?.amount)}</span>
+        <form onSubmit={(e) => { e.preventDefault(); savePartial(); }} className="form-grid">
+          <div className="summary-box">
+            <div className="summary-row">
+              <span>Monto total</span>
+              <span>{fmtAmount(payTx?.amount)}</span>
             </div>
-            <div className="flex justify-between mt-1.5">
-              <span className="text-mote">Abonado</span>
-              <span className="numeric text-emerald-300 font-semibold">+{fmtAmount(payTx?.paid_amount || 0)}</span>
+            <div className="summary-row">
+              <span>Abonado</span>
+              <span>+{fmtAmount(payTx?.paid_amount || 0)}</span>
             </div>
-            <div className="flex justify-between mt-1.5">
-              <span className="text-mote">Restante</span>
-              <span className={`numeric font-semibold ${(payTx?.remaining || 0) > 0 ? 'text-amber-300' : 'text-ink'}`}>
-                {fmtAmount(payTx?.remaining || 0)}
-              </span>
+            <div className="summary-row">
+              <span>Restante</span>
+              <span>{fmtAmount(payTx?.remaining || 0)}</span>
             </div>
           </div>
           <Field label="Abono a registrar" hint={`Máximo ${fmtAmount(payTx?.remaining || 0)}`}>
-            <Input type="number" step="any" min="0.00000001" max={payTx?.remaining} value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} required autoFocus />
+            <Input
+              type="number"
+              step="any"
+              min="0.00000001"
+              max={payTx?.remaining}
+              value={payForm.amount}
+              onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })}
+              required
+            />
           </Field>
           <Field label="Notas" hint="Opcional">
-            <Input value={payForm.notes} onChange={(e) => setPayForm({ ...payForm, notes: e.target.value })} placeholder="ej. primera mitad" />
+            <Input
+              value={payForm.notes}
+              onChange={(e) => setPayForm({ ...payForm, notes: e.target.value })}
+              placeholder="ej. primera mitad"
+            />
           </Field>
-          {payError && <p className="text-sm text-rose-400">{payError}</p>}
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="ghost" onClick={() => setPayTx(null)}>Cancelar</Button>
-            <Button type="submit" loading={paySaving}><Coins size={15} /> Registrar abono</Button>
+          {payError && <p className="form-error" role="alert">{payError}</p>}
+          <div className="modal__actions">
+            <Button variant="ghost" onClick={() => setPayTx(null)}>Cancelar</Button>
+            <Button type="submit" loading={paySaving}>
+              <Coins size={15} aria-hidden="true" /> Registrar abono
+            </Button>
           </div>
         </form>
       </Modal>

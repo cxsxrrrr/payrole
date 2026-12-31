@@ -98,11 +98,35 @@ def send_due_reminder_emails():
 
 
 def process_due_reminders():
-    """For every active service, make sure an upcoming reminder exists."""
+    """Crea en lote los recordatorios que falten para los servicios activos.
+    Evita 2 consultas por servicio (exists + create): 2 consultas en total."""
     from services.models import Service
-    created = 0
-    for service in Service.objects.filter(status='active').select_related('user'):
-        old = ensure_auto_reminder(service)
-        if old:
-            created += 1
-    return created
+    services = list(
+        Service.objects.filter(status='active')
+        .exclude(billing_cycle='one_time')
+        .select_related('user')
+    )
+    if not services:
+        return 0
+    existing = set(
+        Reminder.objects.filter(service__in=services, status='pending')
+        .values_list('service_id', flat=True)
+    )
+    tz = timezone.get_current_timezone()
+    new_reminders = []
+    for service in services:
+        if service.id in existing:
+            continue
+        due_date = service.next_payment_date - timedelta(days=2)
+        due = timezone.make_aware(datetime.combine(due_date, time(9, 0)), tz)
+        new_reminders.append(Reminder(
+            user=service.user,
+            service=service,
+            title=f'Pago próximo: {service.name}',
+            message=f'{service.amount} {service.currency} — vence el {service.next_payment_date.isoformat()}.',
+            due_date=due,
+            frequency='once',
+        ))
+    if new_reminders:
+        Reminder.objects.bulk_create(new_reminders)
+    return len(new_reminders)

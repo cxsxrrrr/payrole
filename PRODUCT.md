@@ -56,10 +56,13 @@ Explicitly undecided:
 
 ## Brand Commitments
 
-- Product name: Payrole. Spanish UI copy. No logo/brand assets exist yet.
-- User-pinned visual direction (asked 2026-09-03): dark fintech premium —
-  dark dashboard, vibrant accents, modern type (Space Grotesk display / Inter UI),
-  live-feeling charts, subtle glassmorphism; "Finance/Treasury modern" mood.
+- Product name: Payrole. Spanish UI copy. No logo/brand assets exist yet (the "P" tile in `public/favicon.svg` is the app mark).
+- Visual direction (actualizada 2026-12-30): **neobrutalismo** según la skill
+  `neobrutalist-web` — fondo crema, bloques de color plano saturado, bordes negros
+  gruesos, sombras duras sin blur, esquinas muy redondeadas y una sola tipografía
+  variable (Lexend autoalojada). Semántica fija: menta = dinero que entra,
+  rojo = dinero que sale, amarillo = acción primaria, lila = servicios, rosa = pagos.
+  Sustituye la dirección anterior "dark fintech premium".
 - Rates source (pinned): Binance API for crypto pairs + manual P2P VE reference rate.
 
 ## Evidence on Hand
@@ -80,5 +83,8 @@ Explicitly undecided:
 
 ## Accessibility & Inclusion
 
-No formal standard recorded. Keep WCAG-AA contrast in the dark theme, tap/click
-targets ≥ 40px, and text scaling safe.
+Target WCAG 2.1 AA: black-on-accent contrast ≥ 4.5:1 (all fills exceed 6:1),
+secondary text uses 68% ink on cream (≥ 7:1), visible focus ring everywhere,
+skip link, focus-trapped modal/drawer with Escape and focus restore, route-change
+focus/title updates, aria-live toasts, and tap targets ≥ 40px (44px primary).
+All motion respects `prefers-reduced-motion`.

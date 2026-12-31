@@ -1,0 +1,21 @@
+export const pageLoaders = {
+  '/': () => import('./pages/Dashboard'),
+  '/transactions': () => import('./pages/Transactions'),
+  '/services': () => import('./pages/Services'),
+  '/exchanges': () => import('./pages/Exchanges'),
+  '/payments': () => import('./pages/Payments'),
+  '/reminders': () => import('./pages/Reminders'),
+  '/accounts': () => import('./pages/Accounts'),
+  '/calendar': () => import('./pages/Calendar'),
+};
+
+export function prefetchPage(path) {
+  const loader = pageLoaders[path];
+  if (loader) loader().catch(() => {});
+}
+
+export function prefetchAllPages() {
+  Object.values(pageLoaders).forEach((loader) => {
+    loader().catch(() => {});
+  });
+}

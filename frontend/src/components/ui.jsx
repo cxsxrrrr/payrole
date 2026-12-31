@@ -1,6 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useId, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Loader2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 export function Button({
   children,
@@ -8,49 +8,41 @@ export function Button({
   size = 'md',
   loading = false,
   className = '',
+  disabled,
+  type = 'button',
   ...props
 }) {
-  const styles = {
-    primary:
-      'bg-violet-600 hover:bg-violet-500 text-white shadow-[0_8px_24px_-10px_rgba(139,92,246,0.8)]',
-    emerald:
-      'bg-emerald-500 hover:bg-emerald-400 text-emerald-950 font-semibold shadow-[0_8px_24px_-10px_rgba(52,211,153,0.7)]',
-    ghost:
-      'bg-white/5 hover:bg-white/10 text-ink border border-line',
-    danger:
-      'bg-white/5 hover:bg-rose-500/20 text-rose-400 border border-line',
-    subtle:
-      'bg-transparent hover:bg-white/5 text-mote hover:text-ink',
+  const variants = {
+    primary: '',
+    emerald: 'nb-btn--mint',
+    ghost: 'nb-btn--white',
+    white: 'nb-btn--white',
+    dark: 'nb-btn--dark',
+    accent: 'nb-btn--accent',
+    danger: 'nb-btn--danger',
   };
   const sizes = {
-    sm: 'h-8 px-3 text-xs',
-    md: 'h-10 px-4 text-sm',
-    lg: 'h-12 px-6 text-base',
+    sm: 'nb-btn--sm',
+    md: '',
+    lg: 'nb-btn--lg',
   };
   return (
     <button
-      className={`inline-flex items-center justify-center gap-2 rounded-xl font-medium transition-all duration-150 disabled:opacity-45 disabled:pointer-events-none active:scale-[0.98] ${styles[variant]} ${sizes[size]} ${className}`}
+      type={type}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      className={`nb-btn ${variants[variant] ?? ''} ${sizes[size] ?? ''} ${className}`}
       {...props}
     >
-      {loading && <Loader2 size={16} className="animate-spin" />}
+      {loading && <span className="spinner" aria-hidden="true" />}
       {children}
     </button>
   );
 }
 
 export function Badge({ children, tone = 'neutral', className = '' }) {
-  const tones = {
-    neutral: 'bg-white/10 text-mote border-line',
-    emerald: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/25',
-    rose: 'bg-rose-500/20 text-rose-300 border-rose-400/25',
-    amber: 'bg-amber-400/20 text-amber-300 border-amber-300/25',
-    violet: 'bg-violet-500/20 text-violet-300 border-violet-400/25',
-    sky: 'bg-sky-500/20 text-sky-300 border-sky-400/25',
-  };
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${tones[tone]} ${className}`}
-    >
+    <span className={`badge badge--${tone} ${className}`}>
       {children}
     </span>
   );
@@ -58,121 +50,120 @@ export function Badge({ children, tone = 'neutral', className = '' }) {
 
 export function Field({ label, hint, error, children, className = '' }) {
   return (
-    <label className={`block space-y-1.5 ${className}`}>
-      {label && <span className="block text-xs font-semibold uppercase tracking-wider text-mote">{label}</span>}
-      {children}
+    <div className={`nb-field ${className}`}>
+      <label className="nb-field__label">
+        {label && <span>{label}</span>}
+        {children}
+      </label>
       {error ? (
-        <span className="block text-xs text-rose-400">{error}</span>
+        <span className="form-error" role="alert">{error}</span>
       ) : hint ? (
-        <span className="block text-xs text-faint">{hint}</span>
+        <span className="nb-field__hint">{hint}</span>
       ) : null}
-    </label>
+    </div>
   );
 }
 
 export function Input({ className = '', ...props }) {
-  return (
-    <input
-      className={`w-full h-11 rounded-xl border border-line bg-white/5 px-3.5 text-sm text-ink placeholder:text-faint transition-all hover:border-line-strong focus:border-violet-500 focus:bg-violet-500/5 focus:outline-none ${className}`}
-      {...props}
-    />
-  );
+  return <input className={`nb-input ${className}`} {...props} />;
 }
 
 export function Select({ children, className = '', ...props }) {
   return (
-    <select
-      className={`w-full h-11 rounded-xl border border-line bg-ground-2 px-3.5 text-sm text-ink transition-all hover:border-line-strong focus:border-violet-500 focus:outline-none [&>option]:bg-ground-2 [&>option]:text-ink ${className}`}
-      {...props}
-    >
+    <select className={`nb-select ${className}`} {...props}>
       {children}
     </select>
   );
 }
 
 export function Textarea({ className = '', ...props }) {
-  return (
-    <textarea
-      className={`w-full rounded-xl border border-line bg-white/5 px-3.5 py-3 text-sm text-ink placeholder:text-faint transition-all hover:border-line-strong focus:border-violet-500 focus:outline-none ${className}`}
-      {...props}
-    />
-  );
+  return <textarea className={`nb-textarea ${className}`} {...props} />;
 }
 
 export function Modal({ open, onClose, title, children, wide = false }) {
   const dialogRef = useRef(null);
   const onCloseRef = useRef(onClose);
+  const titleId = useId();
 
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
 
   useEffect(() => {
-    if (!open) return;
-    const trapFocus = (e) => {
-      if (e.key === 'Escape') {
-        onCloseRef.current();
+    if (!open) return undefined;
+    const previousFocus = document.activeElement;
+
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        onCloseRef.current?.();
         return;
       }
-      if (e.key !== 'Tab' || !dialogRef.current) return;
-      const focusables = dialogRef.current.querySelectorAll(
-        'button, input, select, textarea, [href], [tabindex]:not([tabindex="-1"])'
-      );
-      if (!focusables.length) return;
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const focusables = Array.from(
+        dialogRef.current.querySelectorAll(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.getClientRects().length > 0);
+      if (!focusables.length) {
+        event.preventDefault();
+        dialogRef.current.focus();
+        return;
+      }
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) {
+        event.preventDefault();
         last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
         first.focus();
       }
     };
-    document.addEventListener('keydown', trapFocus);
+
+    document.addEventListener('keydown', onKeyDown);
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const previousFocus = document.activeElement;
+
     const timer = setTimeout(() => {
-      dialogRef.current?.querySelector('input, select, textarea')?.focus({ preventScroll: true });
-    }, 40);
+      if (!dialogRef.current) return;
+      const target =
+        dialogRef.current.querySelector('[data-autofocus]') ||
+        dialogRef.current.querySelector('input:not([type="hidden"]), select, textarea') ||
+        dialogRef.current.querySelector('button');
+      (target || dialogRef.current).focus({ preventScroll: true });
+    }, 50);
+
     return () => {
-      document.removeEventListener('keydown', trapFocus);
-      document.body.style.overflow = '';
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
       clearTimeout(timer);
-      previousFocus?.focus?.();
+      if (previousFocus instanceof HTMLElement && document.contains(previousFocus)) {
+        previousFocus.focus({ preventScroll: true });
+      }
     };
   }, [open]);
 
   if (!open) return null;
+
   return createPortal(
-    <div
-      className="fixed inset-0 z-50 overflow-y-auto overscroll-contain"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-    >
+    <div className="modal">
+      <div className="modal__backdrop" onClick={() => onCloseRef.current?.()} aria-hidden="true" />
       <div
-        className="fixed inset-0 bg-black/70 backdrop-blur-sm"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-      <div className="flex min-h-full items-start sm:items-center justify-center p-4 sm:p-6">
-        <div
-          ref={dialogRef}
-          className={`relative glass-strong w-full ${wide ? 'max-w-2xl' : 'max-w-md'} p-6 shadow-glass animate-fade-up`}
-        >
-          <div className="flex items-center justify-between mb-5">
-            <h3 className="text-lg font-semibold text-ink">{title}</h3>
-            <button
-              onClick={onClose}
-              aria-label="Cerrar"
-              className="h-9 w-9 grid place-items-center rounded-lg text-mote hover:bg-white/10 hover:text-ink transition"
-            >
-              <X size={18} />
-            </button>
-          </div>
-          {children}
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className={`modal__dialog ${wide ? 'modal__dialog--wide' : ''}`}
+      >
+        <div className="modal__head">
+          <h2 id={titleId} className="modal__title">{title}</h2>
+          <button type="button" className="icon-btn" onClick={() => onCloseRef.current?.()} aria-label="Cerrar ventana">
+            <X size={18} aria-hidden="true" />
+          </button>
         </div>
+        {children}
       </div>
     </div>,
     document.body
@@ -181,13 +172,31 @@ export function Modal({ open, onClose, title, children, wide = false }) {
 
 export function EmptyState({ icon: Icon, title, text, action }) {
   return (
-    <div className="flex flex-col items-center justify-center py-16 text-center animate-fade-up">
-      <div className="h-14 w-14 grid place-items-center rounded-2xl bg-white/10 border border-line text-mote mb-4">
-        <Icon size={24} />
-      </div>
-      <h3 className="font-display font-semibold text-lg text-ink">{title}</h3>
-      <p className="text-sm text-mote max-w-sm mt-1">{text}</p>
-      {action && <div className="mt-5">{action}</div>}
+    <div className="empty animate-fade-up">
+      <span className="tile tile--primary empty__icon" aria-hidden="true">
+        <Icon />
+      </span>
+      <h3 className="empty__title">{title}</h3>
+      <p className="empty__text">{text}</p>
+      {action && <div className="empty__action">{action}</div>}
+    </div>
+  );
+}
+
+export function PageLoader({ text = 'Cargando…' }) {
+  return (
+    <div className="loader" role="status" aria-live="polite">
+      <span className="spinner spinner--lg" aria-hidden="true" />
+      <span className="loader__text">{text}</span>
+    </div>
+  );
+}
+
+export function PanelLoader({ text = 'Cargando…' }) {
+  return (
+    <div className="panel-loading" role="status" aria-live="polite">
+      <span className="spinner" aria-hidden="true" />
+      <span>{text}</span>
     </div>
   );
 }
@@ -205,42 +214,44 @@ function pageWindow(page, pages) {
 export function Pager({ page, pages, count, onPage, itemLabel = 'resultados' }) {
   if (pages <= 1) return null;
   return (
-    <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-line flex-wrap">
-      <p className="text-xs text-faint">
+    <div className="pager">
+      <p className="pager__info">
         {count.toLocaleString('es-VE')} {itemLabel} · página {page} de {pages}
       </p>
-      <nav aria-label="Paginación" className="flex items-center gap-1">
+      <nav aria-label="Paginación" className="pager__nav">
         <button
+          type="button"
           onClick={() => onPage(page - 1)}
           disabled={page <= 1}
           aria-label="Página anterior"
-          className="h-9 px-3 rounded-lg text-sm text-mote hover:text-ink hover:bg-white/10 transition disabled:opacity-40 disabled:pointer-events-none"
+          className="pager__btn"
         >
-          ←
+          <ChevronLeft size={16} aria-hidden="true" />
         </button>
         {pageWindow(page, pages).map((p, i) =>
           p === '…' ? (
-            <span key={`gap-${i}`} className="px-1.5 text-faint text-sm">…</span>
+            <span key={`gap-${i}`} className="pager__gap" aria-hidden="true">…</span>
           ) : (
             <button
               key={p}
+              type="button"
               onClick={() => onPage(p)}
               aria-current={p === page ? 'page' : undefined}
-              className={`h-9 w-9 grid place-items-center rounded-lg text-sm font-medium transition ${
-                p === page ? 'bg-violet-600/25 text-violet-200 border border-violet-500/30' : 'text-mote hover:text-ink hover:bg-white/10'
-              }`}
+              aria-label={`Página ${p}`}
+              className="pager__btn"
             >
               {p}
             </button>
           )
         )}
         <button
+          type="button"
           onClick={() => onPage(page + 1)}
           disabled={page >= pages}
           aria-label="Página siguiente"
-          className="h-9 px-3 rounded-lg text-sm text-mote hover:text-ink hover:bg-white/10 transition disabled:opacity-40 disabled:pointer-events-none"
+          className="pager__btn"
         >
-          →
+          <ChevronRight size={16} aria-hidden="true" />
         </button>
       </nav>
     </div>

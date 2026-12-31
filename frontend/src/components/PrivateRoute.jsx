@@ -6,8 +6,9 @@ export default function PrivateRoute() {
 
   if (!isLoaded) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin h-8 w-8 rounded-full border-2 border-line border-t-violet-400" role="status" aria-label="Cargando" />
+      <div className="route-loader" role="status" aria-live="polite">
+        <span className="spinner spinner--lg" aria-hidden="true" />
+        <span className="sr-only">Comprobando sesión…</span>
       </div>
     );
   }

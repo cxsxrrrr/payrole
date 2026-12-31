@@ -1,195 +1,210 @@
 ---
 name: Payrole
-description: Konsola de finanzas personales — dark fintech premium, glass sobre near-black, acentos vibrantos con responsabilidad.
+description: Consola de finanzas personales — neobrutalismo: fondo crema, bloques planos saturados, bordes negros gruesos, sombras duras sin blur y una sola tipografía variable.
 colors:
-  primary: "#8b5cf6"
-  primary-soft: "rgba(139, 92, 246, 0.16)"
-  ground: "#0a0e17"
-  surface: "rgba(255, 255, 255, 0.05)"
-  surface-strong: "rgba(255, 255, 255, 0.07)"
-  border-line: "rgba(255, 255, 255, 0.08)"
-  text-ink: "#e8ecf4"
-  text-mote: "#96a2b8"
-  text-faint: "#808ba4"
-  positive: "#34d399"
-  negative: "#fb7185"
-  warning: "#fbbf24"
-  info: "#38bdf8"
+  bg: "#FFF9E3"
+  surface: "#FFFFFF"
+  ink: "#000000"
+  primary: "#FFE11A"
+  income: "#7DF0B4"
+  outflow: "#FF4B2B"
+  accent: "#FF6FB1"
+  accent-2: "#C7A6FF"
+  lime: "#C8F02E"
+  night-bg: "#14121F"
+  night-surface: "#211E33"
+  night-ink: "#FFFFFF"
 typography:
+  family:
+    fontFamily: "'Lexend', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif"
+    weights: "400–900 (variable, autoalojada)"
   display:
-    fontFamily: "'Space Grotesk', 'Inter', system-ui, sans-serif"
-    fontWeight: 600
-    letterSpacing: "-0.02em"
+    fontWeight: 900
+    letterSpacing: "-0.035em"
+    lineHeight: "1.05"
   body:
-    fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
     fontWeight: 400
-    fontSize: "14px"
-    lineHeight: 1.5
-  numeric:
-    fontFamily: "'Space Grotesk', 'Inter', system-ui, sans-serif"
-    fontSize: "inherit"
-    fontFeature: "tnum tabular-nums"
-  label:
-    fontFamily: "'Inter', system-ui, sans-serif"
-    fontSize: "11px"
-    fontWeight: 600
-    letterSpacing: "0.08em"
-    textTransform: "uppercase"
+    fontSize: "16px"
+    lineHeight: "1.6"
 rounded:
-  md: "10px"
-  lg: "12px"
-  xl: "14px"
-  card: "16px"
+  card: "22px"
+  field: "14px"
+  chip: "12px"
   pill: "999px"
 spacing:
+  xs: "4px"
   sm: "8px"
-  md: "12px"
-  lg: "16px"
-  xl: "24px"
+  md: "16px"
+  lg: "24px"
   section: "32px"
 components:
   button-primary:
     backgroundColor: "{colors.primary}"
-    textColor: "{colors.text-ink}"
-    rounded: "{rounded.lg}"
-    padding: "0 16px 0 16px"
-    height: "40px"
-  button-ghost:
-    backgroundColor: "rgba(255,255,255,0.05)"
-    textColor: "{colors.text-ink}"
-    rounded: "{rounded.lg}"
-    height: "40px"
-    padding: "0 16px 0 16px"
-  button-emerald:
-    backgroundColor: "#10b981"
-    textColor: "#07231a"
-    rounded: "{rounded.lg}"
-    height: "40px"
+    textColor: "{colors.ink}"
+    border: "3px solid #000000"
+    borderRadius: "999px"
+    boxShadow: "6px 6px 0 #000000"
+    minHeight: "44px"
+  card:
+    backgroundColor: "{colors.surface}"
+    border: "3px solid #000000"
+    borderRadius: "22px"
+    boxShadow: "6px 6px 0 #000000"
   input:
-    backgroundColor: "rgba(255,255,255,0.05)"
-    textColor: "{colors.text-ink}"
-    rounded: "{rounded.lg}"
-    height: "44px"
-    padding: "0 14px 0 14px"
+    backgroundColor: "{colors.surface}"
+    border: "2.5px solid #000000"
+    borderRadius: "14px"
+    boxShadow: "3px 3px 0 #000000"
+    minHeight: "46px"
 ---
 
 # Design System: Payrole
 
 ## Overview
 
-**Creative North Star: "La Sala de Máquinas del Tesoro"**
+**Estrella polar: "El libro de cuentas brutal".**
 
-Payrole is a dark treasury cockpit: a near-black control room where money data reads instantly and the future is never hidden. Every surface is a pane of tinted glass floating over the ground — low-opacity white panels with hairline borders and a soft blur that keeps the page from feeling like a flat slab — but glass is a material, not a decoration: panels stay quiet, and the one moment it earns extra attention is the payment flash, when a pending payment resolves into green.
+Payrole es una consola de finanzas personales con estética **neobrutalista**: fondo crema (#FFF9E3), paneles blancos con borde negro de 3 px y sombra dura desplazada (sin blur), esquinas muy redondeadas y acentos planos saturados que codifican significado. Los datos mandan: los importes son tabulares y legibles de un vistazo, pero la interfaz tiene personalidad de cartel impreso, con pegatinas, píldoras y titulares enormes.
 
-The palette is intentionally limited: violet is the brand and the primary action; emerald is money in, rose is money out, amber is anything brewing; sky appears only where a third informant is needed (processing states, PayPal). Color is spent on meaning, not decoration, and money numerals are always tabular so a flowing balance can be compared digit by digit.
+La base es el framework `neobrutal.css` de la skill **neobrutalist-web**, adaptado a una app React (sidebar, tablas, modales, gráficas). Sin Tailwind, sin gradientes, sin `backdrop-filter`, sin sombras difusas. Un único archivo CSS (`src/index.css`) y una única fuente variable autoalojada (`public/fonts/lexend-var.woff2`, 18,8 KB).
 
-**Key Characteristics:**
-- Near-black slate ground (#0a0e17) with tinted-glass surfaces and hairline layers.
-- Space Grotesk for display and numerals, Inter for UI; every money figure is tabular.
-- Emerald / rose / violet meaning system held to a strict traffic-light discipline.
-- One authored motion moment per page state change (the pay flash) plus staggered entrances.
-- Density of a cockpit: balances, rates and due-dates first; chrome recedes.
+**Características clave:**
+- Tinta única (`#000000`) para texto, bordes, sombras e iconos. El texto secundario es tinta al 68 % (≥ 7:1 sobre crema).
+- Un color protagonista (`--nb-primary` amarillo) para acción y foco; acentos planos solo en tarjetas pequeñas, badges, iconos y pegatinas.
+- Semántica de color fija: **menta = dinero que entra**, **rojo = dinero que sale / vencido**, **amarillo = primario / pendiente / atención**, **lila = servicios / marca**, **rosa = pagos / PayPal**.
+- Interacción física "de pulsar": hover desplaza la mitad de la sombra, active la elimina.
+- Movimiento solo con `transform`, `opacity` y `background-color`; todo respeta `prefers-reduced-motion`.
 
 ## Colors
 
-A restrained palette on a near-black field: violet brand, emerald/rose meaning accents for money direction, amber for attention. Color at page scale, never confetti.
+Solo se personalizan las variables `--nb-*` en `:root` (`frontend/src/index.css`).
 
-### Primary
-- **Electric Violet** (#8b5cf6): brand, primary action, active nav, live ticker links. Used in fills (buttons), on small plates, and as the ambient auth glow. Never a background wash over text.
+### Base
+- **Crema (`--nb-bg` #FFF9E3):** fondo de página. Nunca grises intermedios.
+- **Blanco (`--nb-surface` #FFFFFF):** tarjetas, paneles, inputs, sidebar.
+- **Tinta (`--nb-ink` #000000):** texto, bordes, sombras duras, contorno de foco.
+- **Tinta suave (`rgba(0,0,0,.68)`):** texto secundario, hints y metadatos (contraste ≥ 7:1 sobre crema).
 
-### Tertiary (meaning roles)
-- **Mint Income** (#34d399): every incoming number, income chips, "pagado" flashes, positive rates.
-- **Rose Outflow** (#fb7185): every outgoing number, expense chips, negative rates, overdue reminders.
-- **Amber Attention** (#fbbf24): pending statuses, upcoming pay boards, "próximos" counters.
-- **Sky Information** (#38bdf8): processing states and PayPal accents (the only third voice).
+### Acentos (siempre con texto negro encima, contraste ≥ 6:1)
+- **Amarillo (`--nb-primary` #FFE11A):** CTA primaria, nav activo, foco, tarjeta "Balance total", panel "Registro de hoy".
+- **Menta (`--nb-accent-3` #7DF0B4):** ingresos, pagos correctos, estados completados, acción "Pagar/Hecho".
+- **Rojo (`--nb-hot` #FF4B2B):** gastos, vencidos, errores, eliminar, "Gastos" del dashboard.
+- **Lila (`--nb-accent-2` #C7A6FF):** flujo neto, servicios, calendario (servicios), foco exterior.
+- **Rosa (`--nb-accent` #FF6FB1):** pagos, PayPal, recordatorios por email.
+- **Lima (`--nb-lime` #C8F02E):** solo destello intermedio del `pay-flash`.
 
-### Neutral
-- **Ground** (#0a0e17): page field, applied to body; the darkest value in the system.
-- **Surface** (rgba(255,255,255,0.05) on ground): every glass panel; hover raises to 0.07.
-- **Ink** (#e8ecf4): primary text. **Mote** (#96a2b8): secondary text. **Faint** (#808ba4): tertiary text — the floor; do not go darker or AA fails on ground.
-- **Line** (rgba(255,255,255,0.08)): all hairlines and dividers; borders never exceed this opacity except on active/branded elements.
+### Tema oscuro ("night")
+Se activa con `data-theme="dark"` en `<html>`: por defecto sigue a `prefers-color-scheme` y el botón de tema (`ThemeToggle` en sidebar, header móvil, drawer y auth) guarda la elección manual en `localStorage` (`payrole-theme`). Un script inline en `index.html` fija el atributo antes del primer pintado (sin destello) y actualiza `meta[name="theme-color"]`.
 
-### Named Rules
-**The Direction Rule.** Emerald always means money in, rose always means money out, in every context, forever. No decorative use of either.
-**The One Meaning Per Accent Rule.** Amber = brewing, violet = brand. Don't swap their jobs.
+- **Fondo `#14121F`**, **superficie `#211E33`**, **tinta `#FFFFFF`**: en oscuro los bordes y sombras duras pasan a blanco puro; el resto de reglas neobrutalistas no cambia (sin blur, sin gradientes, mismos radios y grosores).
+- **Acentos iguales en significado, ligeramente más vivos**: amarillo `#FFE11A`, menta `#4CE6A0`, rojo `#FF4B2B`, lila `#A98BFF`, rosa `#FF6FB1`, lima `#C8F02E`. **El texto sobre cualquier superficie coloreada sigue siendo negro** (`--nb-on-primary: #000`), garantizando contraste ≥ 6:1.
+- **Texto secundario** `rgba(255,255,255,.72)` (≥ 7:1 sobre superficie); líneas suaves `rgba(255,255,255,.14)`; placeholder blanco 55 %.
+- **Estados**: hover de tablas con tinte amarillo translúcido, "hoy" en calendario con tinte lila, flash de pago en verdes oscuros para mantener texto blanco legible; botón `--dark` sobre la tarjeta amarilla usa fondo `#0D0B15` con texto blanco.
+- **Gráficas**: líneas más claras (`--chart-usd #C4B5FD`, `--chart-eur #FF7A93`, `--chart-usdt #4CE6A0`), rejilla y ejes en blanco translúcido; las áreas mantienen relleno menta/rojo con contorno negro.
+- **Clerk**: `clerkDarkTheme` replica la misma paleta (tarjeta `#211E33`, borde y sombra blanca, inputs `#14121F`, botón amarillo con texto negro).
+
+### Reglas con nombre
+**Regla de la dirección.** Menta siempre significa dinero que entra; rojo siempre significa dinero que sale o alerta. Nunca como decoración.
+**Regla de la tinta única.** Bordes y sombras son negros puros en claro y blancos puros en oscuro; prohibido el gris suave o el blur.
+**Regla del texto negro sobre color.** Cualquier superficie coloreada (botones, badges, tarjetas, toast, chips) lleva texto negro en ambos temas (`--nb-on-primary`); nunca texto blanco sobre acento.
+**Regla del máximo 3.** En una misma pantalla no conviven más de tres acentos protagonistas además del primario; los colores extra solo aparecen en iconos y badges pequeños.
 
 ## Typography
 
-**Display Font:** Space Grotesk (weights 400–700; fallback Inter, system-ui)
-**Body Font:** Inter (400–700; fallback system-ui)
-**Numeric Voice:** Space Grotesk with `font-variant-numeric: tabular-nums` and feature `tnum` — applied via the `.numeric` class to every amount, rate and balance.
+**Una sola familia:** Lexend variable (400–900), autoalojada en `/fonts/lexend-var.woff2` con `font-display: swap` y `<link rel="preload" … crossorigin>`. Sin Google Fonts remoto.
 
-**Character:** A modern treasury hand: display type carries a slight geometric edge and tight tracking; UI text stays quiet and neutral; numbers are monospaced figures so sums always compare.
-
-### Hierarchy
-- **Display** (600, 30px/1.1, −0.02em): page titles ("Resumen de finanzas", section headings). No uppercase transform.
-- **Title** (600, 18px, leading-tight): card and modal headings.
-- **Body** (400, 14px, 1.5): lists, table cells, descriptions.
-- **Label** (600, 11px, uppercase +0.08em): field labels, table headers, stat-plate captions. Don't use as kickers above headings.
-
-### Named Rules
-**The Tabular Money Rule.** Any number that can be compared (amounts, balances, rates, totals) is tabular and in Space Grotesk. Italy-serifed systems don't belong in a treasury.
-**The No-Flow Rule.** Body text grade: 65–75ch. Numbers displayed at max 28px in plates, 30px in titles.
+- **Display / H1:** 900, `clamp(1.7rem, 2.2vw + .8rem, 2.4rem)`, interlineado 1.05, tracking −0.035em. En auth llega a ~4rem.
+- **H2 de sección:** 800, `clamp(1.35rem, 1.6vw + .7rem, 1.85rem)`.
+- **Cuerpo:** 400–500, 16px/1.6.
+- **Etiquetas / campos / cabeceras de tabla:** 700–800, 10–11px, mayúsculas, tracking 0.08–0.16em.
+- **Números:** `.numeric` + `font-variant-numeric: tabular-nums` en importes, tasas y contadores.
 
 ## Layout
 
-- **Shell:** fixed left rail (260px) on md+; brand, sectioned nav (Panel / Control), user chip bottom. Mobile: sticky header + horizontally scrollable pill nav, rail hidden.
-- **Content:** single fluid column, max 1400px, 32–48px horizontal padding; page sections spaced 24–32px apart.
-- **Stat plates:** 2-col → 4-col grid from 640px to 1400px; always a same-height row.
-- **Midsection:** flow chart (flex-1) + upcoming board (400px) from xl; stacked below.
-- **Charts:** full-bleed into panel with 12px tick labels; axis lines removed, only hairline series divider.
-- **Rhythm:** 8px spacing base; fields in a 2-col grid at ≥480px; rows 44px minimum; headings get more space above than below.
+- **Shell:** sidebar fija de 272px en `md+` (blanco, borde derecho 3px, sticky 100vh) con marca, nav en dos grupos (Panel / Control) y tarjeta de usuario abajo. En móvil: header sticky con logo, botón atrás y botón de menú que abre un drawer lateral con trampa de foco.
+- **Contenido:** columna fluida `max-width: 1400px`, padding 16 → 28 → 32px; páginas en grid de una columna (`minmax(0, 1fr)`), separación 24px.
+- **Dashboard:** stats en 2 columnas (4 desde 1200px); gráfica + vencimientos (`1fr 400px` desde 1200px); balances + movimientos (`400px 1fr`).
+- **Tablas:** dentro de `.panel` con `overflow: hidden`; scroll horizontal interno (`.table-wrap`) y aviso "Desliza…" visible bajo 1200px.
+- **Formularios:** grid de 1 columna; 2 columnas desde 480px; 3 desde 620px.
+- **Calendario:** 7 columnas, `min-width: 640px` con scroll horizontal en móvil.
 
 ## Elevation & Depth
 
-Depth is tonal layering, not stacking shadows: ground → surface (4–6% white) → surface-strong (7%); hairlines carry the separation, blur (14–18px) carries the material feel. Two soft shadows exist and are always ambient: `.glass-frame` on modal/dialog shells (0 18px 38px −18px rgba(0,0,0,0.7)) and a lift for panels' hover (0 12px 28px −14px rgba(0,0,0,0.6)). No hard offsets, no halos.
-
-### Named Rules
-**The One Plane Rule.** Declare elevation once per element: either a hairline border or a shadow, never both heavy together. Panels at rest: border + ambient glass; raised elements: slightly stronger surface, no new border.
+Profundidad **gráfica, no tonal**: borde negro + sombra dura desplazada.
+- Tarjetas, paneles, modales, botones, píldoras y filas de lista: `box-shadow: 6px 6px 0 #000` (3px en elementos pequeños).
+- Hover en botones: `translate(3px, 3px)` + sombra de 3px. Active: `translate(6px, 6px)` + sombra 0.
+- Hover en tarjetas interactivas (servicios, cuentas, métodos): `translate(-3px, -3px)` + sombra 9px (solo en dispositivos con hover).
+- Modales: sombra 10px; drawer: borde izquierdo + sombra dura.
+- Prohibido: `blur`, `backdrop-filter`, gradientes, sombras difusas.
 
 ## Shapes
 
-Form language is "soft glass chrome": rounded rects everywhere at a narrow band — 10px small controls, 12px buttons/inputs, 16px panels; pills reserved for small chips/badges and mobile nav. Borders are hairline by default (1px, 8% white). Cards never nest inside cards: a glass panel is a leaf container, not a wrapper.
+- Tarjetas y paneles: 22px. Campos e inputs: 14px. Botones y filtros: píldora completa (999px).
+- Iconos en tiles cuadrados de 40px con radio 12px, borde 2,5px y sombra 2px.
+- Pegatinas estrella (`.nb-star`) en CSS puro con clip-path; solo en auth y estados vacíos.
+- Rotaciones leves (±1–2,5°) reservadas a la maqueta del hero de auth y a estados vacíos decorativos; nunca en datos.
 
 ## Components
 
-### Buttons
-- **Shape:** rounded 12px, 40px height (sm 32px, lg 48px), gap 8px between icon/text.
-- **Primary:** violet fill on white text — hover 600→500 stepping; focus-visible = 2px violet ring, offset 2px.
-- **Emerald:** green fill, dark-green text — reserved for "Pagar ahora"/"Hecho" (money-out actions).
-- **Ghost:** 5% white fill, hairline border, ink text — hover +5%. **Danger ghost:** rose-text on rose-10% hover.
-- **Loading:** 45% opacity + spinner; never shrinks. Active state: scale 0.98.
+### Botones
+- `.nb-btn`: 44px mínimo, píldora, borde 3px, sombra 6px, peso 700. Variantes: primario (amarillo), `--mint` (dinero), `--white` (secundario), `--dark` (acción sobre amarillo), `--danger` (rojo), `--sm` (40px, sombra 3px).
+- `.icon-btn`: 40×40, radio 12px, borde 2,5px, sombra 3px; hover amarillo, `--danger` hover rojo.
+- Estado `loading`: spinner CSS + `aria-busy`, botón deshabilitado.
 
-### Chips / Badges
-- **Style:** 999px pill, 11px semibold label, tinted fill + matching 25%-opacity border per meaning (emerald/rose/amber/violet/sky). Neutral: 5% white fill.
+### Badges y píldoras
+- `.badge`: texto 11,5px peso 800, borde 2px, fondo plano según tono: emerald(menta), rose(rojo), amber(amarillo), violet(lila), sky(rosa), neutral(blanco).
+- `.nb-pill`: píldora con borde 2,5px y sombra 3px para auth y notas destacadas.
+- `.highlight`: resalta cifras dentro de texto (amarillo por defecto, variantes menta/rosa/lila).
 
-### Cards / Containers
-- **Corner:** 16px. **Background:** 5% white surface + 1px hairline + 14px blur. **Shadow:** ambient lift on hover only. **Padding:** 20–24px. Stat plates: caption up, icon chip right, 28px tabular figure, tiny footer note.
+### Tarjetas de entidad (servicios, cuentas, métodos)
+- Cabecera: tile de icono + badge de estado. Cuerpo: título, descripción, precio grande tabular, metadatos. Acciones siempre visibles (no ocultas al hover): botón principal + iconos de pausar/editar/eliminar.
 
-### Inputs / Fields
-- **Style:** 44px height, 12px radius, 5% white fill, hairline border, 14px ink text. **Hover:** border 14%. **Focus:** violet border + violet-5% fill + 2px outside ring; caret violet; placeholder = faint. **Error:** rose message text 12px below field.
+### Tablas
+- Cabecera con fondo crema, etiquetas mayúsculas 10,5px y borde inferior 2,5px. Filas separadas por línea suave (10 % tinta) y hover amarillo pálido. Acciones con `.icon-btn` siempre visibles. Estado con badge; importes con `.amount-pill` menta/rojo.
 
-### Navigation
-- **Rail:** 10px radius, 44px rows, 13px medium text. Active: violet-15% tint + violet-25% border + violet-200 text; inactive: mote text 5% white hover. Section labels: 10px uppercase +0.18em, faint.
-- **Mobile:** sticky pills, same meaning states.
+### Formularios
+- `.nb-input`, `.nb-select`, `.nb-textarea`: 46px mínimo, borde 2,5px, sombra 3px, radio 14px, placeholder tinta 58 %. Focus visible: contorno negro + halo lila de 6px.
+- `.form-error`: banner rojo con borde negro y `role="alert"`.
+- Modal: `.modal__dialog` (blanco, borde 3px, sombra 10px, radio 22px, máx. 520/680px), título con `useId`, trampa de foco, Escape cierra, devuelve el foco al disparador.
 
-### Signature Component — Upcoming Payments Board
-Rows of 44–52px: an icon tile (violet = service, sky = payment, rose = overdue reminder), label + due date + amount, and an action button (emerald "Pagar", accent-colored for overdue). When a payment resolves, the row flashes — background pulsing to emerald and back once (1.1s) — then is re-fetched out. This is the app's single authored motion moment.
+### Navegación
+- Enlace activo: fondo amarillo, borde negro (blanco en oscuro), sombra 3px, texto negro, `aria-current="page"`.
+- Hover: fondo crema (fondo página en oscuro) + borde tinta.
+- `ThemeToggle`: botón de icono sol/luna (o botón texto "Modo oscuro/claro" en sidebar y drawer) con `aria-pressed`; presente también en la pantalla de auth.
+
+### Movimiento (`.pay-flash`)
+- Al pagar/procesar: fondo salta a menta → lima → vuelve al original (1,1 s). Es el único momento de movimiento "extra" permitido, junto con el marquee de auth.
+
+## Motion
+
+- Entrada de página/tarjetas: `fade-up` 0,42 s con escalonado `--i` (55 ms por elemento), `animation-fill-mode: backwards` para no bloquear hovers.
+- Modal: `pop-in` (escala 0,96 + desplazamiento). Drawer: deslizamiento desde la derecha. Toasts: entrada con rotación leve.
+- Gráficas Recharts: 700 ms; desactivadas si el usuario pide movimiento reducido (`useReducedMotion`).
+- `@media (prefers-reduced-motion: reduce)` desactiva animaciones, transiciones, marquee y scroll suave.
+
+## Accessibility
+
+- Skip link "Saltar al contenido" como primer elemento enfocable.
+- Foco visible global: contorno negro 3px + halo lila; nunca se elimina el outline.
+- Al cambiar de ruta: `document.title` se actualiza, scroll al inicio y foco programático en `<main id="contenido">`.
+- Modal y drawer: `role="dialog"`, `aria-modal`, `aria-labelledby`/`aria-label`, trampa de foco, Escape, bloqueo de scroll y retorno de foco.
+- Iconos decorativos con `aria-hidden`; botones icono con `aria-label` descriptivo (incluye el nombre del elemento).
+- Filtros con `aria-pressed`; paginación con `aria-current="page"`; gráficas con `role="img"` + `aria-label`; barras de progreso con `role="progressbar"` y valores ARIA.
+- Avisos de éxito/error vía toasts con `aria-live="polite"` y `role="status"` (sin `alert()` bloqueante).
+- Objetivos táctiles ≥ 40px (44px en botones principales); contraste AA/AAA con texto negro sobre todos los acentos.
+- Soporte para `forced-colors`.
 
 ## Do's and Don'ts
 
-### Do:
-- **Do** spend emerald/rose only on money direction; violet only on brand/actions; amber only on brewing.
-- **Do** use tabular Space Grotesk numerals for every comparable figure.
-- **Do** keep hairlines at ≤8% white and borders 1px.
-- **Do** put money numbers at 28px max, labels at 11px max.
-- **Do** let empty states, hover states and loading states exist on every list and action.
+### Do
+- **Sí:** usa tinta negra para todo texto sobre color; fondos planos; bordes y sombras siempre juntos en lo que "flota".
+- **Sí:** mantén las cifras tabulares y alineadas a la derecha en tablas.
+- **Sí:** usa amarillo para la acción principal de cada pantalla y menta/rojo solo con su significado.
+- **Sí:** deja las acciones de fila siempre visibles (teclado y táctil).
 
-### Don't:
-- **Don't** put violet/emerald/rose as decorations — they mean things.
-- **Don't** use glass blur on content-bearing text or as a background wash behind dense text.
-- **Don't** nest cards inside cards.
-- **Don't** use uppercase kickers above headings.
-- **Don't** use gradient text, hard offset shadows, or glyph icons (emojis) in place of the lucide stroke set.
-- **Don't** drop text below #808ba4 on the ground — contrast is the system's floor.
-- **Don't** add a second accent for "variety": sky is already the third voice and it's only for information.
+### Don't
+- **No:** uses `backdrop-filter`, `filter`, sombras con blur ni gradientes.
+- **No:** introduzcas grises suaves ni más de una familia tipográfica.
+- **No:** ocultes acciones solo al hover (`opacity: 0`).
+- **No:** uses menta o rojo como decoración sin significado.
+- **No:** animes propiedades de layout (`width`, `height`, `top`, `left`); solo `transform`, `opacity` y color.

@@ -8,7 +8,96 @@ const api = axios.create({
   },
 });
 
+/* ── Caché ligera para GET: deduplica peticiones en vuelo y evita refetch redundante ── */
+const DEFAULT_TTL = 15000;
+const responseCache = new Map(); // key -> { data, expires }
+const inflight = new Map(); // key -> Promise<{ data }>
+let cacheEpoch = 0;
+
+export function clearApiCache() {
+  responseCache.clear();
+  inflight.clear();
+  cacheEpoch += 1;
+}
+
+function serializeParams(params) {
+  if (!params) return '';
+  return Object.keys(params)
+    .filter((k) => params[k] !== undefined && params[k] !== null && params[k] !== '')
+    .sort()
+    .map((k) => `${encodeURIComponent(k)}=${encodeURIComponent(String(params[k]))}`)
+    .join('&');
+}
+
+function withSignal(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(new axios.CanceledError());
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(new axios.CanceledError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      }
+    );
+  });
+}
+
+/**
+ * GET con caché en memoria (TTL por defecto 15 s, configurable por llamada).
+ * - Peticiones idénticas concurrentes comparten una sola llamada de red.
+ * - Cualquier mutación (POST/PATCH/PUT/DELETE) invalida toda la caché.
+ * - `force: true` ignora la caché y vuelve a pedir al servidor.
+ */
+export function getCached(url, config = {}, options = {}) {
+  const { ttl = DEFAULT_TTL, force = false } = options;
+  const { signal, ...rest } = config;
+  const key = `${url}?${serializeParams(rest.params)}`;
+
+  if (!force) {
+    const hit = responseCache.get(key);
+    if (hit && hit.expires > Date.now()) {
+      return withSignal(Promise.resolve({ data: hit.data }), signal);
+    }
+    const pending = inflight.get(key);
+    if (pending) return withSignal(pending, signal);
+  }
+
+  const epoch = cacheEpoch;
+  const request = api
+    .get(url, rest)
+    .then((res) => {
+      if (epoch === cacheEpoch) {
+        responseCache.set(key, { data: res.data, expires: Date.now() + ttl });
+      }
+      return { data: res.data };
+    })
+    .finally(() => {
+      if (inflight.get(key) === request) inflight.delete(key);
+    });
+
+  inflight.set(key, request);
+  return withSignal(request, signal);
+}
+
+export function isCanceled(error) {
+  return (
+    axios.isCancel(error) ||
+    error?.code === 'ERR_CANCELED' ||
+    error?.name === 'CanceledError'
+  );
+}
+
 api.interceptors.request.use(async (config) => {
+  const method = (config.method || 'get').toLowerCase();
+  if (method !== 'get' && method !== 'head' && method !== 'options') {
+    clearApiCache();
+  }
   try {
     const sessionToken = await getToken();
     if (sessionToken) {
@@ -30,6 +119,7 @@ api.interceptors.response.use(
   (error) => {
     if (error.response?.status === 401 && !error.config?.url?.includes('/login')) {
       localStorage.removeItem('token');
+      clearApiCache();
       window.location.href = '/login';
     }
     return Promise.reject(error);

@@ -26,6 +26,9 @@ class Reminder(models.Model):
 
     class Meta:
         ordering = ['due_date']
+        indexes = [
+            models.Index(fields=['user', 'status', 'due_date'], name='rem_user_status_due_idx'),
+        ]
 
     def __str__(self):
         return self.title

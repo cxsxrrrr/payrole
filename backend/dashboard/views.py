@@ -1,34 +1,55 @@
-from rest_framework.views import APIView
-from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
-from django.db.models import Sum, Q
-from django.utils import timezone
-from datetime import date, timedelta
 from collections import defaultdict
-from decimal import Decimal
+from datetime import date, datetime, time as dtime, timedelta
+
+from django.db.models import Sum
+from django.db.models.functions import TruncMonth
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from accounts.models import Account
-from transactions.models import Transaction
-from services.models import Service
-from reminders.models import Reminder
+from exchanges.services import capture_today_if_missing, reference_rates
 from payments.models import Payment
-from exchanges.services import capture_today_if_missing, usd_equivalent
+from reminders.models import Reminder
+from services.models import Service
+from transactions.models import Transaction
+from transactions.services import pending_totals_by_account
 
 
 MONTH_NAMES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
 
 
-def _to_usd(user, amount, currency):
-    converted = usd_equivalent(user, amount, currency)
-    return float(converted) if converted is not None else 0.0
+def _to_usd(amount, currency, rates):
+    """Convierte un monto a USD usando tasas ya cargadas (sin tocar la BD)."""
+    if amount is None:
+        return 0.0
+    currency = (currency or '').upper()
+    if currency in ('USD', 'USDT'):
+        return float(amount)
+    if currency == 'VES':
+        rate = rates.get('usdt_bs')
+        return float(amount / rate) if rate else 0.0
+    if currency == 'EUR':
+        rate = rates.get('usdt_bs')
+        eur = rates.get('eur_bs')
+        return float(amount * eur / rate) if (rate and eur) else 0.0
+    return 0.0
 
 
-def _converted_aggregate(user, qs):
-    """Aggregate por moneda y convierte cada bloque a USD equivalente."""
-    total = 0.0
-    for row in qs.values('account__currency').annotate(total=Sum('amount')):
-        total += _to_usd(user, row['total'], row['account__currency'])
-    return total
+def _shift_month(year, month, delta):
+    index = year * 12 + (month - 1) + delta
+    return index // 12, index % 12 + 1
+
+
+def _month_bounds(year, month):
+    next_year, next_month = _shift_month(year, month, 1)
+    return date(year, month, 1), date(next_year, next_month, 1)
+
+
+def _aware_min(date_value, tz):
+    return timezone.make_aware(datetime.combine(date_value, dtime.min), tz)
 
 
 class CalendarEventsView(APIView):
@@ -38,65 +59,74 @@ class CalendarEventsView(APIView):
         user = request.user
         month_param = request.query_params.get('month')
         if month_param:
-            year, month = (int(x) for x in month_param.split('-')[:2])
-            start = date(year, month, 1)
-            end = date(year + (month + 1 - 1) // 12, (month + 1 - 1) % 12 + 1, 1)
+            try:
+                year, month = (int(x) for x in month_param.split('-')[:2])
+                start = date(year, month, 1)
+            except (TypeError, ValueError):
+                return Response(
+                    {'error': 'Formato de mes inválido. Usa YYYY-MM.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
         else:
             start = timezone.localdate().replace(day=1)
-            end = (start + timedelta(days=32)).replace(day=1)
+        end = (start + timedelta(days=32)).replace(day=1)
+        tz = timezone.get_current_timezone()
+        start_dt = _aware_min(start, tz)
+        end_dt = _aware_min(end, tz)
+        now = timezone.now()
 
         events = []
+        service_month_cost = 0.0
 
-        for service in Service.objects.filter(
+        services = Service.objects.filter(
             user=user, status='active',
             next_payment_date__gte=start, next_payment_date__lt=end,
-        ):
+        ).only('id', 'name', 'amount', 'currency', 'next_payment_date')
+        for service in services:
+            amount = float(service.amount)
+            service_month_cost += amount
             events.append({
                 'date': service.next_payment_date.isoformat(),
                 'kind': 'service',
                 'id': service.id,
                 'label': service.name,
-                'amount': float(service.amount),
+                'amount': amount,
                 'currency': service.currency,
             })
 
-        for payment in Payment.objects.filter(
+        payments = Payment.objects.filter(
             user=user, status__in=['pending', 'processing'],
-        ).select_related('payment_method'):
+            created_at__gte=start_dt, created_at__lt=end_dt,
+        ).select_related('payment_method')
+        for payment in payments:
             created = timezone.localtime(payment.created_at).date()
-            if start <= created < end:
-                events.append({
-                    'date': created.isoformat(),
-                    'kind': 'payment',
-                    'id': payment.id,
-                    'label': payment.description or f"Pago {payment.payment_method.name}",
-                    'amount': float(payment.amount),
-                    'currency': payment.currency,
-                })
+            events.append({
+                'date': created.isoformat(),
+                'kind': 'payment',
+                'id': payment.id,
+                'label': payment.description or f"Pago {payment.payment_method.name}",
+                'amount': float(payment.amount),
+                'currency': payment.currency,
+            })
 
-        for reminder in Reminder.objects.filter(user=user, status__in=['pending', 'sent']).select_related('service'):
+        reminders = Reminder.objects.filter(
+            user=user, status__in=['pending', 'sent'],
+            due_date__gte=start_dt, due_date__lt=end_dt,
+        ).select_related('service')
+        for reminder in reminders:
             due = timezone.localtime(reminder.due_date).date()
-            if start <= due < end:
-                overdue = reminder.status == 'pending' and reminder.due_date <= timezone.now()
-                events.append({
-                    'date': due.isoformat(),
-                    'kind': 'reminder',
-                    'id': reminder.id,
-                    'label': reminder.title,
-                    'amount': float(reminder.service.amount) if reminder.service else None,
-                    'currency': reminder.service.currency if reminder.service else None,
-                    'overdue': overdue,
-                    'status': reminder.status,
-                })
+            events.append({
+                'date': due.isoformat(),
+                'kind': 'reminder',
+                'id': reminder.id,
+                'label': reminder.title,
+                'amount': float(reminder.service.amount) if reminder.service else None,
+                'currency': reminder.service.currency if reminder.service else None,
+                'overdue': reminder.status == 'pending' and reminder.due_date <= now,
+                'status': reminder.status,
+            })
 
         events.sort(key=lambda e: (e['date'], e['kind']))
-
-        service_month_cost = sum(
-            float(s.amount) for s in Service.objects.filter(
-                user=user, status='active',
-                next_payment_date__gte=start, next_payment_date__lt=end,
-            )
-        )
 
         return Response({
             'month': start.isoformat(),
@@ -113,34 +143,59 @@ class DashboardSummaryView(APIView):
         user = request.user
         now = timezone.now()
         capture_today_if_missing(user)
+        rates = reference_rates(user)
 
-        accounts = Account.objects.filter(user=user)
-        total_balance = sum(_to_usd(user, a.balance, a.currency) for a in accounts)
-        balances_by_currency = defaultdict(lambda: {'balance': 0.0, 'count': 0, 'pending_in': 0.0, 'pending_out': 0.0})
-        from transactions.services import pending_totals
-        for a in accounts:
-            balances_by_currency[a.currency]['balance'] += float(a.balance)
-            balances_by_currency[a.currency]['count'] += 1
-            pending = pending_totals(a)
-            balances_by_currency[a.currency]['pending_in'] += float(pending['pending_in'])
-            balances_by_currency[a.currency]['pending_out'] += float(pending['pending_out'])
+        accounts = list(Account.objects.filter(user=user).only('id', 'currency', 'balance'))
+        pending_by_account = pending_totals_by_account(user)
 
-        income = _converted_aggregate(user, Transaction.objects.filter(
-            user=user, transaction_type='income', status='completed'))
-        expense = _converted_aggregate(user, Transaction.objects.filter(
-            user=user, transaction_type='expense', status='completed'))
+        balances_by_currency = defaultdict(
+            lambda: {'balance': 0.0, 'count': 0, 'pending_in': 0.0, 'pending_out': 0.0}
+        )
+        total_balance = 0.0
+        for account in accounts:
+            total_balance += _to_usd(account.balance, account.currency, rates)
+            block = balances_by_currency[account.currency]
+            block['balance'] += float(account.balance)
+            block['count'] += 1
+            pending = pending_by_account.get(account.id)
+            if pending:
+                block['pending_in'] += float(pending['pending_in'])
+                block['pending_out'] += float(pending['pending_out'])
+
+        # Totales históricos: una sola consulta agrupada por tipo y moneda.
+        income = 0.0
+        expense = 0.0
+        flow_rows = (
+            Transaction.objects.filter(user=user, status='completed')
+            .values('transaction_type', 'account__currency')
+            .annotate(total=Sum('amount'))
+        )
+        for row in flow_rows:
+            usd = _to_usd(row['total'], row['account__currency'], rates)
+            if row['transaction_type'] == 'income':
+                income += usd
+            elif row['transaction_type'] == 'expense':
+                expense += usd
         net_flow = income - expense
-        monthly_flow = self._monthly_flow(user)
 
-        upcoming_services = Service.objects.filter(
-            user=user, status='active',
-        ).exclude(next_payment_date__lt=now.date()).order_by('next_payment_date')[:30]
+        monthly_flow = self._monthly_flow(user, rates)
 
-        pending_payments = Payment.objects.filter(
-            user=user, status__in=['pending', 'processing']
-        ).order_by('created_at')[:30]
-
-        pending_reminders = Reminder.objects.filter(user=user, status='pending').order_by('due_date')[:30]
+        upcoming_services = list(
+            Service.objects.filter(user=user, status='active')
+            .exclude(next_payment_date__lt=now.date())
+            .order_by('next_payment_date')
+            .only('id', 'name', 'amount', 'currency', 'next_payment_date')[:30]
+        )
+        pending_payments = list(
+            Payment.objects.filter(user=user, status__in=['pending', 'processing'])
+            .select_related('payment_method')
+            .order_by('created_at')[:30]
+        )
+        pending_reminders = list(
+            Reminder.objects.filter(user=user, status='pending')
+            .order_by('due_date')
+            .only('id', 'title', 'due_date')[:30]
+        )
 
         upcoming = []
         for s in upcoming_services:
@@ -159,7 +214,7 @@ class DashboardSummaryView(APIView):
                 'label': p.description or f"Pago {p.payment_method.name}",
                 'amount': float(p.amount),
                 'currency': p.currency,
-                'date': p.created_at.date().isoformat(),
+                'date': timezone.localtime(p.created_at).date().isoformat(),
                 'status': p.status,
             })
         for r in pending_reminders:
@@ -169,25 +224,35 @@ class DashboardSummaryView(APIView):
                 'label': r.title,
                 'amount': None,
                 'currency': None,
-                'date': r.due_date.date().isoformat(),
+                'date': timezone.localtime(r.due_date).date().isoformat(),
                 'status': 'overdue' if r.due_date <= now else 'pending',
             })
         upcoming.sort(key=lambda x: x['date'])
         upcoming = upcoming[:8]
 
-        recent_transactions = Transaction.objects.filter(user=user).order_by('-date')[:6]
+        recent_transactions = list(
+            Transaction.objects.filter(user=user)
+            .select_related('account')
+            .order_by('-date')[:6]
+        )
 
         return Response({
             'total_balance': round(total_balance, 2),
-            'total_income': round(float(income), 2),
-            'total_expense': round(float(expense), 2),
-            'net_flow': round(float(net_flow), 2),
-            'accounts_count': accounts.count(),
-            'upcoming_services': upcoming_services.count(),
-            'pending_reminders': pending_reminders.count(),
-            'balances_by_currency': dict(
-                {k: {'balance': round(v['balance'], 4), 'count': v['count']} for k, v in balances_by_currency.items()}
-            ),
+            'total_income': round(income, 2),
+            'total_expense': round(expense, 2),
+            'net_flow': round(net_flow, 2),
+            'accounts_count': len(accounts),
+            'upcoming_services': len(upcoming_services),
+            'pending_reminders': len(pending_reminders),
+            'balances_by_currency': {
+                currency: {
+                    'balance': round(block['balance'], 4),
+                    'count': block['count'],
+                    'pending_in': round(block['pending_in'], 4),
+                    'pending_out': round(block['pending_out'], 4),
+                }
+                for currency, block in balances_by_currency.items()
+            },
             'monthly_flow': monthly_flow,
             'upcoming': upcoming,
             'conversion': {
@@ -208,29 +273,44 @@ class DashboardSummaryView(APIView):
         })
 
     @staticmethod
-    def _monthly_flow(user):
-        from datetime import datetime, time as dtime
-        from django.utils import timezone as tz
-        today = timezone.now().date()
-        window = today.replace(day=1)
+    def _monthly_flow(user, rates):
+        """Flujo de los últimos 6 meses en UNA sola consulta agrupada por mes/tipo/moneda."""
+        today = timezone.localdate()
+        tz = timezone.get_current_timezone()
         months = []
         for i in range(5, -1, -1):
-            year = window.year
-            month_index = window.month - i
-            start = date(year, month_index, 1) if month_index >= 1 else None
-            if start is None:
-                continue
-            end = date(start.year + (start.month + 1 - 1) // 12, (start.month + 1 - 1) % 12 + 1, 1)
-            start_dt = tz.make_aware(datetime.combine(start, dtime.min))
-            end_dt = tz.make_aware(datetime.combine(end, dtime.min))
-            qs = Transaction.objects.filter(
-                user=user, status='completed', date__gte=start_dt, date__lt=end_dt
+            year, month = _shift_month(today.year, today.month, -i)
+            start, end = _month_bounds(year, month)
+            months.append((year, month, _aware_min(start, tz), _aware_min(end, tz)))
+
+        range_start = months[0][2]
+        range_end = months[-1][3]
+        rows = (
+            Transaction.objects.filter(
+                user=user, status='completed', date__gte=range_start, date__lt=range_end,
             )
-            income = _converted_aggregate(user, qs.filter(transaction_type='income'))
-            expense = _converted_aggregate(user, qs.filter(transaction_type='expense'))
-            months.append({
-                'month': MONTH_NAMES[start.month - 1],
-                'income': round(income, 2),
-                'expense': round(expense, 2),
-            })
-        return months
+            .annotate(month=TruncMonth('date'))
+            .values('month', 'transaction_type', 'account__currency')
+            .annotate(total=Sum('amount'))
+        )
+
+        bucket = defaultdict(lambda: [0.0, 0.0])
+        for row in rows:
+            month_value = row['month']
+            if isinstance(month_value, datetime):
+                month_value = timezone.localtime(month_value)
+            key = (month_value.year, month_value.month)
+            usd = _to_usd(row['total'], row['account__currency'], rates)
+            if row['transaction_type'] == 'income':
+                bucket[key][0] += usd
+            elif row['transaction_type'] == 'expense':
+                bucket[key][1] += usd
+
+        return [
+            {
+                'month': MONTH_NAMES[month - 1],
+                'income': round(bucket[(year, month)][0], 2),
+                'expense': round(bucket[(year, month)][1], 2),
+            }
+            for year, month, _start, _end in months
+        ]

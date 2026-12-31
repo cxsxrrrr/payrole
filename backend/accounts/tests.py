@@ -167,16 +167,17 @@ class CalendarAndEmailTests(APITestCase):
         self.method = PaymentMethod.objects.create(user=self.user, method_type='card', name='Visa', is_default=True)
 
     def test_calendar_returns_month_events(self):
+        # Fechas dentro del mes local actual para que el test no dependa del día del año
         Service.objects.create(
             user=self.user, name='Netflix', amount=Decimal('16.99'), currency='USD',
-            billing_cycle='monthly', next_payment_date=date.today() + timedelta(days=3),
+            billing_cycle='monthly', next_payment_date=timezone.localdate(),
             payment_method=self.method,
         )
         from reminders.models import Reminder
         Reminder.objects.create(
             user=self.user,
             title='Pago Netflix',
-            due_date=timezone.now() + timedelta(days=1),
+            due_date=timezone.now(),
             status='pending',
         )
         res = self.client.get(reverse('calendar-events'), format='json')

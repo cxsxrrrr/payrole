@@ -1,6 +1,9 @@
 import { Link, useLocation, useNavigate, Outlet } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useClerk, useUser } from '@clerk/react';
+import { clearApiCache } from '../api/axios';
+import { prefetchAllPages, prefetchPage } from '../routes';
+import ThemeToggle from './ThemeToggle';
 import {
   LayoutDashboard, ArrowRightLeft, Wallet, CreditCard, Bell, Repeat, Landmark, LogOut, ChevronLeft, CalendarDays, Menu, X,
 } from 'lucide-react';
@@ -20,6 +23,82 @@ const nav = [
   ]},
 ];
 
+const ROUTE_TITLES = {
+  '/': 'Dashboard',
+  '/calendar': 'Calendario',
+  '/transactions': 'Transacciones',
+  '/accounts': 'Cuentas',
+  '/services': 'Servicios',
+  '/exchanges': 'Cambios',
+  '/payments': 'Pagos',
+  '/reminders': 'Recordatorios',
+};
+
+function Brand() {
+  return (
+    <>
+      <span className="brand-mark" aria-hidden="true">P</span>
+      <span className="brand-text">
+        <span className="brand-name">Payrole</span>
+        <span className="brand-sub">Finanzas centrales</span>
+      </span>
+    </>
+  );
+}
+
+function NavLinks({ pathname, onNavigate }) {
+  return (
+    <>
+      {nav.map((group) => (
+        <div key={group.section}>
+          <p className="nav-section__label">{group.section}</p>
+          <div className="nav-list">
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const active = pathname === item.path;
+              return (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  onClick={onNavigate}
+                  onPointerEnter={() => prefetchPage(item.path)}
+                  onFocus={() => prefetchPage(item.path)}
+                  aria-current={active ? 'page' : undefined}
+                  className="nav-link"
+                >
+                  <Icon size={18} aria-hidden="true" />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
+
+function UserBox({ email, initial, onSignOut, className }) {
+  return (
+    <div className={className}>
+      <span className="avatar" aria-hidden="true">{initial}</span>
+      <span className="user-meta">
+        <span className="user-email" title={email}>{email}</span>
+        <span className="user-sub">Cuenta Clerk</span>
+      </span>
+      <button
+        type="button"
+        onClick={onSignOut}
+        className="icon-btn"
+        aria-label="Cerrar sesión"
+        title="Cerrar sesión"
+      >
+        <LogOut size={16} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 export default function Layout() {
   const { user } = useUser();
   const { signOut } = useClerk();
@@ -27,127 +106,138 @@ export default function Layout() {
   const navigate = useNavigate();
   const canGoBack = location.pathname !== '/';
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuBtnRef = useRef(null);
+  const drawerRef = useRef(null);
+  const mainRef = useRef(null);
+  const prevPathRef = useRef(location.pathname);
 
+  // Precarga en segundo plano los chunks de las páginas cuando el navegador está libre
   useEffect(() => {
-    if (!menuOpen) return;
-    const onKey = (e) => e.key === 'Escape' && setMenuOpen(false);
-    document.addEventListener('keydown', onKey);
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(() => prefetchAllPages(), { timeout: 2500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = setTimeout(() => prefetchAllPages(), 1500);
+    return () => clearTimeout(id);
+  }, []);
+
+  // Título de documento + foco en el contenido al cambiar de ruta
+  useEffect(() => {
+    document.title = `${ROUTE_TITLES[location.pathname] || 'Payrole'} · Payrole`;
+    if (prevPathRef.current === location.pathname) return;
+    prevPathRef.current = location.pathname;
+    window.scrollTo(0, 0);
+    mainRef.current?.focus({ preventScroll: true });
+  }, [location.pathname]);
+
+  // Drawer móvil: bloqueo de scroll, Escape, trampa de foco y retorno de foco
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const panel = drawerRef.current;
+    const menuButton = menuBtnRef.current;
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+
+    const timer = setTimeout(() => {
+      panel?.querySelector('[data-autofocus]')?.focus({ preventScroll: true });
+    }, 30);
+
+    const onKey = (event) => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+        return;
+      }
+      if (event.key !== 'Tab' || !panel) return;
+      const focusables = Array.from(
+        panel.querySelectorAll('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')
+      ).filter((el) => el.getClientRects().length > 0);
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    const onPopState = () => setMenuOpen(false);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('popstate', onPopState);
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = '';
+      window.removeEventListener('popstate', onPopState);
+      document.body.style.overflow = previousOverflow;
+      clearTimeout(timer);
+      menuButton?.focus({ preventScroll: true });
     };
   }, [menuOpen]);
 
-  useEffect(() => setMenuOpen(false), [location.pathname]);
-
   const email = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || 'Usuario';
-  const initial = (user?.firstName || user?.username || email[0] || 'P').toUpperCase();
+  const initial = (user?.firstName || user?.username || email[0] || 'P').trim().charAt(0).toUpperCase();
+  const handleSignOut = () => {
+    clearApiCache();
+    signOut();
+  };
 
   return (
-    <div className="min-h-screen flex">
-      <aside className="hidden md:flex w-[260px] shrink-0 flex-col border-r border-line bg-ground-2/80 backdrop-blur-xl sticky top-0 h-screen">
-        <div className="flex items-center gap-3 px-6 pt-7 pb-6">
-          <div className="h-10 w-10 grid place-items-center rounded-xl bg-violet-600/20 border border-violet-400/30">
-            <span className="font-display font-bold text-violet-300 text-lg">P</span>
-          </div>
-          <div>
-            <span className="font-display font-bold text-lg tracking-tight block leading-none">Payrole</span>
-            <span className="text-[10px] text-faint uppercase tracking-widest">Finanzas centrales</span>
-          </div>
-        </div>
+    <div className="app-shell">
+      <a className="skip-link" href="#contenido">Saltar al contenido</a>
 
-        <nav className="flex-1 px-4 space-y-6 overflow-y-auto pb-4">
-          {nav.map((group) => (
-            <div key={group.section}>
-              <p className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-faint">{group.section}</p>
-              <div className="space-y-1">
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  const active = location.pathname === item.path;
-                  return (
-                    <Link
-                      key={item.path}
-                      to={item.path}
-                      aria-current={active ? 'page' : undefined}
-                      className={`group flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
-                        active
-                          ? 'bg-violet-600/15 text-violet-200 border border-violet-500/25'
-                          : 'text-mote hover:text-ink hover:bg-white/5 border border-transparent'
-                      }`}
-                    >
-                      <Icon size={18} className={active ? 'text-violet-300' : 'text-faint group-hover:text-mote'} />
-                      {item.label}
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+      <aside className="sidebar" aria-label="Barra lateral">
+        <div className="sidebar__brand">
+          <Brand />
+        </div>
+        <nav className="sidebar__nav" aria-label="Navegación principal">
+          <NavLinks pathname={location.pathname} />
         </nav>
-
-        <div className="mx-4 mb-4 p-3 rounded-xl border border-line bg-white/5">
-          <div className="flex items-center gap-3">
-            <div className="h-9 w-9 grid place-items-center rounded-full bg-emerald-500/15 text-emerald-300 font-display font-bold text-sm">
-              {initial}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-ink truncate">{email}</p>
-              <p className="text-[11px] text-faint truncate">Cuenta Clerk</p>
-            </div>
-            <button
-              onClick={() => signOut()}
-              aria-label="Cerrar sesión"
-              title="Cerrar sesión"
-              className="h-8 w-8 grid place-items-center rounded-lg text-faint hover:text-rose-400 hover:bg-rose-500/10 transition"
-            >
-              <LogOut size={16} />
-            </button>
-          </div>
+        <div className="sidebar__theme">
+          <ThemeToggle showLabel />
         </div>
+        <UserBox className="sidebar__user" email={email} initial={initial} onSignOut={handleSignOut} />
       </aside>
 
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="md:hidden sticky top-0 z-40 flex items-center justify-between px-4 py-3 border-b border-line bg-ground/90 backdrop-blur-xl">
-          <div className="flex items-center gap-1 min-w-0">
+      <div className="app-main">
+        <header className="mobile-header">
+          <div className="mobile-header__group">
             {canGoBack && (
               <button
+                type="button"
                 onClick={() => navigate(-1)}
                 aria-label="Volver a la página anterior"
                 title="Volver"
-                className="h-9 w-9 shrink-0 grid place-items-center rounded-lg text-mote hover:text-ink hover:bg-white/10 transition"
+                className="icon-btn"
               >
-                <ChevronLeft size={19} aria-hidden="true" />
+                <ChevronLeft size={18} aria-hidden="true" />
               </button>
             )}
-            <Link to="/" className="flex items-center gap-2 min-w-0">
-              <span className="h-8 w-8 grid place-items-center rounded-lg bg-violet-600/20 border border-violet-400/30 font-display font-bold text-violet-300">P</span>
-              <span className="font-display font-bold tracking-tight truncate">Payrole</span>
+            <Link to="/" className="mobile-brand" aria-label="Payrole — ir al dashboard">
+              <Brand />
             </Link>
           </div>
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => setMenuOpen(true)}
-              aria-label="Abrir menú de navegación"
-              aria-expanded={menuOpen}
-              className="h-9 w-9 grid place-items-center rounded-lg text-mote hover:text-ink hover:bg-white/10 transition"
-            >
-              <Menu size={20} />
-            </button>
-            <button onClick={() => signOut()} aria-label="Cerrar sesión" className="h-9 w-9 grid place-items-center rounded-lg text-faint">
-              <LogOut size={18} />
-            </button>
-          </div>
+          <ThemeToggle />
+          <button
+            ref={menuBtnRef}
+            type="button"
+            onClick={() => setMenuOpen(true)}
+            aria-label="Abrir menú de navegación"
+            aria-expanded={menuOpen}
+            aria-controls="mobile-menu"
+            className="icon-btn"
+          >
+            <Menu size={19} aria-hidden="true" />
+          </button>
         </header>
 
-        <main className="flex-1 px-4 sm:px-8 lg:px-12 py-8 lg:py-10 max-w-[1400px] w-full mx-auto">
+        <main id="contenido" ref={mainRef} tabIndex={-1} className="app-content">
           {canGoBack && (
-            <div className="mb-5 -mt-2">
+            <div className="back-row">
               <button
+                type="button"
                 onClick={() => navigate(-1)}
-                aria-label="Volver a la página anterior"
-                title="Volver"
-                className="inline-flex items-center gap-1.5 h-9 pl-2 pr-3.5 rounded-lg text-sm font-medium text-mote hover:text-ink hover:bg-white/10 transition border border-transparent hover:border-line"
+                className="nb-btn nb-btn--white nb-btn--sm"
               >
                 <ChevronLeft size={16} aria-hidden="true" />
                 Volver
@@ -159,73 +249,30 @@ export default function Layout() {
       </div>
 
       {menuOpen && (
-        <div className="md:hidden fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Menú de navegación">
-          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setMenuOpen(false)} />
-          <div className="absolute right-0 top-0 h-full w-[min(320px,85vw)] bg-ground-2 border-l border-line p-5 overflow-y-auto animate-fade-up">
-            <div className="flex items-center justify-between mb-6">
-              <div className="flex items-center gap-2.5">
-                <span className="h-9 w-9 grid place-items-center rounded-xl bg-violet-600/20 border border-violet-400/30 font-display font-bold text-violet-300">P</span>
-                <div>
-                  <span className="font-display font-bold tracking-tight block leading-none">Payrole</span>
-                  <span className="text-[10px] text-faint uppercase tracking-widest">Finanzas centrales</span>
-                </div>
+        <div className="drawer" role="dialog" aria-modal="true" aria-label="Menú de navegación">
+          <div className="drawer__backdrop" onClick={() => setMenuOpen(false)} aria-hidden="true" />
+          <div ref={drawerRef} id="mobile-menu" className="drawer__panel">
+            <div className="drawer__head">
+              <div className="brand-row">
+                <Brand />
               </div>
               <button
+                type="button"
+                className="icon-btn"
                 onClick={() => setMenuOpen(false)}
                 aria-label="Cerrar menú"
-                className="h-9 w-9 grid place-items-center rounded-lg text-mote hover:text-ink hover:bg-white/10 transition"
+                data-autofocus
               >
-                <X size={19} />
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
-
-            <nav className="space-y-6">
-              {nav.map((group) => (
-                <div key={group.section}>
-                  <p className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-faint">{group.section}</p>
-                  <div className="space-y-1">
-                    {group.items.map((item) => {
-                      const Icon = item.icon;
-                      const active = location.pathname === item.path;
-                      return (
-                        <Link
-                          key={item.path}
-                          to={item.path}
-                          aria-current={active ? 'page' : undefined}
-                          className={`flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-medium transition-all ${
-                            active
-                              ? 'bg-violet-600/15 text-violet-200 border border-violet-500/25'
-                              : 'text-mote hover:text-ink hover:bg-white/5 border border-transparent'
-                          }`}
-                        >
-                          <Icon size={19} className={active ? 'text-violet-300' : 'text-faint'} />
-                          {item.label}
-                        </Link>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
+            <nav className="drawer__nav" aria-label="Navegación móvil">
+              <NavLinks pathname={location.pathname} onNavigate={() => setMenuOpen(false)} />
             </nav>
-
-            <div className="mt-8 p-3 rounded-xl border border-line bg-white/5">
-              <div className="flex items-center gap-3">
-                <div className="h-9 w-9 grid place-items-center rounded-full bg-emerald-500/15 text-emerald-300 font-display font-bold text-sm">
-                  {initial}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-ink truncate">{email}</p>
-                  <p className="text-[11px] text-faint truncate">Cuenta Clerk</p>
-                </div>
-                <button
-                  onClick={() => signOut()}
-                  aria-label="Cerrar sesión"
-                  className="h-8 w-8 grid place-items-center rounded-lg text-faint hover:text-rose-400 hover:bg-rose-500/10 transition"
-                >
-                  <LogOut size={16} />
-                </button>
-              </div>
+            <div className="drawer__theme">
+              <ThemeToggle showLabel />
             </div>
+            <UserBox className="drawer__user" email={email} initial={initial} onSignOut={handleSignOut} />
           </div>
         </div>
       )}

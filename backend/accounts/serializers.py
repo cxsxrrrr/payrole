@@ -61,10 +61,18 @@ class AccountSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['user']
 
+    def _pending(self, obj):
+        # El ViewSet inyecta un mapa {account_id: totales} calculado en 1 consulta para toda la lista.
+        pending_map = self.context.get('pending_totals')
+        if pending_map is not None:
+            return pending_map.get(obj.pk) or {'pending_in': 0, 'pending_out': 0}
+        if not hasattr(obj, '_pending_cache'):
+            from transactions.services import pending_totals
+            obj._pending_cache = pending_totals(obj)
+        return obj._pending_cache
+
     def get_pending_in(self, obj):
-        from transactions.services import pending_totals
-        return float(pending_totals(obj)['pending_in'])
+        return float(self._pending(obj)['pending_in'])
 
     def get_pending_out(self, obj):
-        from transactions.services import pending_totals
-        return float(pending_totals(obj)['pending_out'])
+        return float(self._pending(obj)['pending_out'])

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
-import api, { errorMessage } from '../api/axios';
-import { Badge, Button, EmptyState, Field, Input, Modal, Select, Textarea, Pager } from '../components/ui';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import api, { errorMessage, getCached } from '../api/axios';
+import { Badge, Button, EmptyState, Field, Input, Modal, Select, Textarea, PageLoader, Pager } from '../components/ui';
+import { useToast } from '../components/toast-context';
 import { Bell, Plus, Check, Clock3, Pencil, Trash2, BellRing, Mail } from 'lucide-react';
 
 const emptyForm = {
@@ -14,29 +15,47 @@ const emptyForm = {
 const PAGE_SIZE = 10;
 
 export default function Reminders() {
+  const notify = useToast();
   const [list, setList] = useState([]);
   const [services, setServices] = useState([]);
   const [filter, setFilter] = useState('');
   const [page, setPage] = useState(1);
   const [count, setCount] = useState(0);
-  const [modal, setModal] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [modal, setModal] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState(null);
 
-  const load = (p = page) =>
-    Promise.all([
-      api.get('/reminders/reminders/', { params: { page: p, status: filter || undefined } }).then((r) => {
-        setList(r.data.results || r.data);
-        setCount(r.data.count ?? r.data.length);
-      }),
-      api.get('/services/services/').then((r) => setServices(r.data.results || r.data)),
-    ]);
+  const reqRef = useRef(0);
+
+  const load = useCallback(
+    (p = page) => {
+      const reqId = ++reqRef.current;
+      return Promise.all([
+        getCached('/reminders/reminders/', { params: { page: p, status: filter || undefined } }, { ttl: 10000 }),
+        getCached('/services/services/', {}, { ttl: 60000 }),
+      ])
+        .then(([listRes, servicesRes]) => {
+          if (reqId !== reqRef.current) return;
+          setList(listRes.data.results || listRes.data);
+          setCount(listRes.data.count ?? listRes.data.length);
+          setServices(servicesRes.data.results || servicesRes.data);
+        })
+        .catch((err) => {
+          if (reqId === reqRef.current) notify(errorMessage(err), 'danger');
+        })
+        .finally(() => {
+          if (reqId === reqRef.current) setLoading(false);
+        });
+    },
+    [page, filter, notify]
+  );
 
   useEffect(() => {
     load(page);
-  }, [page, filter]);
+  }, [page, filter, load]);
 
   const openCreate = () => {
     setForm({ ...emptyForm, due_date: new Date().toISOString().slice(0, 16) });
@@ -60,7 +79,8 @@ export default function Reminders() {
       const payload = { ...form, service: form.service || null };
       if (form.id) await api.patch(`/reminders/reminders/${form.id}/`, payload);
       else await api.post('/reminders/reminders/', payload);
-      setModal(null);
+      setModal(false);
+      notify(form.id ? 'Recordatorio actualizado' : 'Recordatorio creado', 'success');
       load();
     } catch (err) {
       setError(errorMessage(err));
@@ -69,19 +89,25 @@ export default function Reminders() {
     }
   };
 
-  const remove = async (id) => {
-    if (!confirm('¿Eliminar este recordatorio?')) return;
-    await api.delete(`/reminders/reminders/${id}/`);
-    load();
+  const remove = async (r) => {
+    if (!window.confirm(`¿Eliminar el recordatorio «${r.title}»?`)) return;
+    try {
+      await api.delete(`/reminders/reminders/${r.id}/`);
+      notify('Recordatorio eliminado', 'success');
+      load();
+    } catch (err) {
+      notify(errorMessage(err), 'danger');
+    }
   };
 
   const act = async (id, action) => {
     setBusyId(id);
     try {
       await api.post(`/reminders/reminders/${id}/${action}/`);
+      notify(action === 'dismiss' ? 'Recordatorio marcado como hecho' : 'Recordatorio pospuesto', 'success');
       load();
     } catch (err) {
-      alert(errorMessage(err));
+      notify(errorMessage(err), 'danger');
     } finally {
       setBusyId(null);
     }
@@ -91,95 +117,167 @@ export default function Reminders() {
     setBusyId(r.id);
     try {
       const res = await api.post(`/reminders/reminders/${r.id}/send-email/`);
-      alert(res.data.detail || 'Enviado.');
+      notify(res.data.detail || 'Enviado.', 'success');
       load();
     } catch (err) {
-      alert(errorMessage(err));
+      notify(errorMessage(err), 'danger');
     } finally {
       setBusyId(null);
     }
   };
 
-  const filtered = filter ? list.filter((r) => r.status === filter) : list;
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
 
   return (
-    <div className="space-y-6 animate-fade-up">
-      <header className="flex items-center justify-between gap-4 flex-wrap">
+    <div className="page animate-fade-up">
+      <header className="page-head">
         <div>
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-ink">Recordatorios</h1>
-          <p className="text-sm text-mote mt-1">Los servicios activos generan recordatorios automáticos</p>
+          <h1>Recordatorios</h1>
+          <p className="page-sub">Los servicios activos generan recordatorios automáticos</p>
         </div>
-        <Button variant="primary" onClick={openCreate}><Plus size={16} /> Nuevo recordatorio</Button>
+        <div className="page-actions">
+          <Button variant="primary" onClick={openCreate}>
+            <Plus size={16} aria-hidden="true" /> Nuevo recordatorio
+          </Button>
+        </div>
       </header>
 
-      <div className="flex rounded-xl border border-line overflow-hidden w-fit">
+      <div className="segmented" role="group" aria-label="Filtrar recordatorios por estado">
         {[['', 'Todos'], ['pending', 'Pendientes'], ['sent', 'Enviados'], ['dismissed', 'Descartados']].map(([v, label]) => (
-          <button key={v} onClick={() => { setFilter(v); setPage(1); }} aria-pressed={filter === v} className={`h-10 px-4 text-sm font-medium transition ${filter === v ? 'bg-violet-600/20 text-violet-200' : 'text-mote hover:text-ink bg-white/5'}`}>
+          <button
+            key={v}
+            type="button"
+            onClick={() => { setFilter(v); setPage(1); }}
+            aria-pressed={filter === v}
+            className="seg-btn"
+          >
             {label}
           </button>
         ))}
       </div>
 
-      <div className="space-y-3">
-        {filtered.map((r, i) => {
-          const overdue = r.status === 'pending' && new Date(r.due_date) < new Date();
-          const busy = busyId === r.id;
-          return (
-            <div key={r.id} className="glass p-4 shadow-lift flex items-center gap-4 animate-fade-up" style={{ animationDelay: `${i * 40}ms` }}>
-              <span className={`h-10 w-10 shrink-0 grid place-items-center rounded-xl border ${
-                overdue
-                  ? 'border-rose-400/25 bg-rose-500/10 text-rose-300'
-                  : r.status === 'sent'
-                    ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-300'
-                    : 'border-amber-400/25 bg-amber-400/10 text-amber-300'
-              }`}>
-                {overdue ? <BellRing size={17} /> : <Bell size={17} />}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="font-semibold text-ink">{r.title}</h3>
-                  {overdue && <Badge tone="rose">vencido</Badge>}
-                </div>
-                <p className="text-xs text-faint mt-0.5 truncate">{r.message || 'Sin mensaje'}</p>
-                <p className="text-xs text-mote mt-1 inline-flex items-center gap-1.5">
-                  <Clock3 size={12} /> {new Date(r.due_date).toLocaleString('es-VE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                  {r.service_name && <> · {r.service_name}</>}
-                </p>
+      {loading && list.length === 0 ? (
+        <PageLoader text="Cargando recordatorios…" />
+      ) : (
+        <>
+          <div className="list">
+            {list.map((r, i) => {
+              const overdue = r.status === 'pending' && new Date(r.due_date) < new Date();
+              const busy = busyId === r.id;
+              const tone = overdue
+                ? 'tile--hot'
+                : r.status === 'sent'
+                  ? 'tile--mint'
+                  : r.status === 'dismissed'
+                    ? 'tile--violet'
+                    : 'tile--primary';
+              return (
+                <article key={r.id} className="list-row animate-fade-up" style={{ '--i': i }}>
+                  <span className={`tile ${tone}`} aria-hidden="true">
+                    {overdue ? <BellRing size={18} /> : <Bell size={18} />}
+                  </span>
+                  <div className="list-row__body">
+                    <h2 className="list-row__title list-row__title--wrap">
+                      <span>{r.title}</span>
+                      {overdue && <Badge tone="rose">Vencido</Badge>}
+                      {r.status === 'sent' && <Badge tone="emerald">Enviado</Badge>}
+                      {r.status === 'dismissed' && <Badge tone="neutral">Descartado</Badge>}
+                    </h2>
+                    <p className="list-row__meta" style={{ marginTop: '0.15rem' }}>{r.message || 'Sin mensaje'}</p>
+                    <p className="list-row__meta" style={{ marginTop: '0.15rem' }}>
+                      <Clock3 size={12} aria-hidden="true" />
+                      <time dateTime={r.due_date}>
+                        {new Date(r.due_date).toLocaleString('es-VE', {
+                          day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+                        })}
+                      </time>
+                      {r.service_name && <span>· {r.service_name}</span>}
+                    </p>
+                  </div>
+                  <div className="list-row__actions">
+                    {r.status === 'pending' && (
+                      <>
+                        <Button
+                          variant="emerald"
+                          size="sm"
+                          loading={busy}
+                          disabled={busy}
+                          onClick={() => act(r.id, 'dismiss')}
+                          aria-label={`Marcar como hecho: ${r.title}`}
+                        >
+                          <Check size={14} aria-hidden="true" /> Hecho
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => sendEmail(r)}
+                          title="Enviar por email (Resend)"
+                          aria-label={`Enviar por email: ${r.title}`}
+                        >
+                          <Mail size={14} aria-hidden="true" /> Enviar
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => act(r.id, 'snooze')}
+                          aria-label={`Posponer: ${r.title}`}
+                        >
+                          Posponer
+                        </Button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => openEdit(r)}
+                      aria-label={`Editar recordatorio: ${r.title}`}
+                      title="Editar"
+                      className="icon-btn"
+                    >
+                      <Pencil size={15} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => remove(r)}
+                      aria-label={`Eliminar recordatorio: ${r.title}`}
+                      title="Eliminar"
+                      className="icon-btn icon-btn--danger"
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+            {list.length === 0 && (
+              <div className="nb-card">
+                <EmptyState
+                  icon={Bell}
+                  title={filter ? 'Sin resultados' : 'Sin recordatorios'}
+                  text={filter ? 'No hay recordatorios con este estado.' : 'Crea uno manualmente o añade servicios para que se generen solos.'}
+                  action={!filter && (
+                    <Button variant="primary" onClick={openCreate}>
+                      <Plus size={16} aria-hidden="true" /> Nuevo recordatorio
+                    </Button>
+                  )}
+                />
               </div>
-              {r.status === 'pending' && (
-                <span className="flex gap-1.5">
-                  <Button variant="emerald" size="sm" loading={busy} onClick={() => act(r.id, 'dismiss')}><Check size={14} /> Hecho</Button>
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => sendEmail(r)} title="Enviar por email (Resend)">
-                    <Mail size={14} /> Enviar
-                  </Button>
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => act(r.id, 'snooze')}>Snooze</Button>
-                </span>
-              )}
-              <span className="flex gap-1">
-                <button onClick={() => openEdit(r)} aria-label="Editar" className="h-8 w-8 grid place-items-center rounded-lg text-faint hover:text-ink hover:bg-white/10 transition"><Pencil size={14} /></button>
-                <button onClick={() => remove(r.id)} aria-label="Eliminar" className="h-8 w-8 grid place-items-center rounded-lg text-faint hover:text-rose-400 hover:bg-rose-500/10 transition"><Trash2 size={14} /></button>
-              </span>
-            </div>
-          );
-        })}
-        {filtered.length === 0 && (
-          <div className="glass">
-            <EmptyState icon={Bell} title="Sin recordatorios" text="Crea uno manualmente o añade servicios para que se generen solos." action={<Button variant="primary" onClick={openCreate}><Plus size={16} /> Nuevo recordatorio</Button>} />
+            )}
           </div>
-        )}
-        <Pager page={page} pages={pages} count={count} onPage={setPage} itemLabel="recordatorios" />
-      </div>
+          <Pager page={page} pages={pages} count={count} onPage={setPage} itemLabel="recordatorios" />
+        </>
+      )}
 
-      <Modal open={modal} onClose={() => setModal(null)} title={form.id ? 'Editar recordatorio' : 'Nuevo recordatorio'}>
-        <form onSubmit={(e) => { e.preventDefault(); save(); }} className="space-y-4">
+      <Modal open={modal} onClose={() => setModal(false)} title={form.id ? 'Editar recordatorio' : 'Nuevo recordatorio'}>
+        <form onSubmit={(e) => { e.preventDefault(); save(); }} className="form-grid">
           <Field label="Título">
             <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="ej. Pago de Netflix" required />
           </Field>
           <Field label="Mensaje" hint="Opcional">
             <Textarea rows={2} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} />
           </Field>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="form-grid form-grid--2">
             <Field label="Cuándo">
               <Input type="datetime-local" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} required />
             </Field>
@@ -198,9 +296,9 @@ export default function Reminders() {
               {services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </Select>
           </Field>
-          {error && <p className="text-sm text-rose-400">{error}</p>}
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="ghost" onClick={() => setModal(null)}>Cancelar</Button>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <div className="modal__actions">
+            <Button variant="ghost" onClick={() => setModal(false)}>Cancelar</Button>
             <Button type="submit" loading={saving}>{form.id ? 'Guardar' : 'Crear'}</Button>
           </div>
         </form>

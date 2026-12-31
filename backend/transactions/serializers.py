@@ -31,14 +31,17 @@ class TransactionSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['user']
 
-    def _partials(self, obj):
-        if hasattr(obj, '_prefetched_objects_cache') and 'partial_payments' in obj._prefetched_objects_cache:
-            return obj.partial_payments.all()
-        return obj.partial_payments.all()
+    def _paid(self, obj):
+        # Usa el caché de prefetch_related y calcula la suma una sola vez por objeto.
+        if not hasattr(obj, '_paid_total'):
+            total = Decimal('0')
+            for p in obj.partial_payments.all():
+                total += p.amount
+            obj._paid_total = total
+        return obj._paid_total
 
     def get_paid_amount(self, obj):
-        return float(sum(p.amount for p in self._partials(obj)))
+        return float(self._paid(obj))
 
     def get_remaining(self, obj):
-        paid = sum(p.amount for p in self._partials(obj))
-        return float(Decimal(str(obj.amount)) - paid)
+        return float(Decimal(str(obj.amount)) - self._paid(obj))

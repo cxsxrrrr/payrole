@@ -30,6 +30,9 @@ class Service(models.Model):
 
     class Meta:
         ordering = ['next_payment_date']
+        indexes = [
+            models.Index(fields=['user', 'status', 'next_payment_date'], name='svc_user_status_date_idx'),
+        ]
 
     def __str__(self):
         return self.name

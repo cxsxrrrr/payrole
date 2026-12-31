@@ -80,5 +80,12 @@ class AccountViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         return Account.objects.filter(user=self.request.user)
 
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        if self.action in ('list', 'retrieve'):
+            from transactions.services import pending_totals_by_account
+            ctx['pending_totals'] = pending_totals_by_account(self.request.user)
+        return ctx
+
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)

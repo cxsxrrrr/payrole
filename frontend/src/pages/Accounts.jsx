@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
-import api, { errorMessage } from '../api/axios';
-import { Button, EmptyState, Field, Input, Modal, Select, Pager } from '../components/ui';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import api, { errorMessage, getCached } from '../api/axios';
+import { Badge, Button, EmptyState, Field, Input, Modal, PageLoader, Select, Pager } from '../components/ui';
+import { useToast } from '../components/toast-context';
 import { Landmark, Plus, Pencil, Trash2 } from 'lucide-react';
 
 const emptyForm = { name: '', account_type: 'bank', currency: 'USD', balance: '' };
@@ -15,20 +16,40 @@ const typeTone = {
 function fmt(v) { return Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
 
 export default function Accounts() {
+  const notify = useToast();
   const [list, setList] = useState([]);
   const [page, setPage] = useState(1);
   const [count, setCount] = useState(0);
+  const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  const load = (p = page) =>
-    api.get('/accounts/accounts/', { params: { page: p } }).then((r) => {
-      setList(r.data.results || r.data);
-      setCount(r.data.count ?? r.data.length);
-    });
-  useEffect(() => { load(); }, [page]);
+  const reqRef = useRef(0);
+
+  const load = useCallback(
+    (p = page) => {
+      const reqId = ++reqRef.current;
+      return getCached('/accounts/accounts/', { params: { page: p } }, { ttl: 10000 })
+        .then((r) => {
+          if (reqId !== reqRef.current) return;
+          setList(r.data.results || r.data);
+          setCount(r.data.count ?? r.data.length);
+        })
+        .catch((err) => {
+          if (reqId === reqRef.current) notify(errorMessage(err), 'danger');
+        })
+        .finally(() => {
+          if (reqId === reqRef.current) setLoading(false);
+        });
+    },
+    [page, notify]
+  );
+
+  useEffect(() => {
+    load(page);
+  }, [page, load]);
 
   const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
 
@@ -47,6 +68,7 @@ export default function Accounts() {
       if (form.id) await api.patch(`/accounts/accounts/${form.id}/`, form);
       else await api.post('/accounts/accounts/', form);
       setModal(false);
+      notify(form.id ? 'Cuenta actualizada' : 'Cuenta creada', 'success');
       load();
     } catch (err) {
       setError(errorMessage(err));
@@ -55,68 +77,107 @@ export default function Accounts() {
     }
   };
 
-  const remove = async (id) => {
-    if (!confirm('¿Eliminar esta cuenta? Sus transacciones asociadas quedarán sin cuenta.')) return;
-    await api.delete(`/accounts/accounts/${id}/`);
-    load();
+  const remove = async (a) => {
+    if (!window.confirm(`¿Eliminar la cuenta «${a.name}»? Sus transacciones asociadas quedarán sin cuenta.`)) return;
+    try {
+      await api.delete(`/accounts/accounts/${a.id}/`);
+      notify('Cuenta eliminada', 'success');
+      load();
+    } catch (err) {
+      notify(errorMessage(err), 'danger');
+    }
   };
 
   return (
-    <div className="space-y-6 animate-fade-up">
-      <header className="flex items-center justify-between gap-4 flex-wrap">
+    <div className="page animate-fade-up">
+      <header className="page-head">
         <div>
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-ink">Cuentas</h1>
-          <p className="text-sm text-mote mt-1">Bolsillos, bancos, cripto — cada uno en su moneda</p>
+          <h1>Cuentas</h1>
+          <p className="page-sub">Bolsillos, bancos y cripto — cada uno en su moneda</p>
         </div>
-        <Button variant="primary" onClick={() => openForm()}><Plus size={16} /> Nueva cuenta</Button>
+        <div className="page-actions">
+          <Button variant="primary" onClick={() => openForm()}>
+            <Plus size={16} aria-hidden="true" /> Nueva cuenta
+          </Button>
+        </div>
       </header>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-        {list.map((a, i) => (
-          <div key={a.id} className="glass p-5 shadow-lift animate-fade-up" style={{ animationDelay: `${i * 50}ms` }}>
-            <div className="flex items-start justify-between gap-3 mb-4">
-              <div className="h-10 w-10 grid place-items-center rounded-xl border border-violet-400/25 bg-violet-500/10 text-violet-300 shrink-0">
-                <Landmark size={18} />
-              </div>
-              <span className={`text-xs px-2.5 py-0.5 rounded-full border font-medium ${
-                typeTone[a.account_type] === 'emerald' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/25'
-                : typeTone[a.account_type] === 'sky' ? 'bg-sky-500/20 text-sky-300 border-sky-400/25'
-                : 'bg-violet-500/20 text-violet-300 border-violet-400/25'
-              }`}>
-                {typeLabel[a.account_type]}
-              </span>
-            </div>
-            <h3 className="font-display font-semibold text-ink truncate">{a.name}</h3>
-            <p className="numeric text-xl font-semibold text-ink mt-1">
-              {fmt(a.balance)} <span className="text-xs font-normal text-mote">{a.currency}</span>
-            </p>
-            {(a.pending_in > 0 || a.pending_out > 0) && (
-              <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1 text-xs font-medium">
-                {a.pending_in > 0 && <span className="text-amber-300">(+{fmt(a.pending_in)} pendiente)</span>}
-                {a.pending_out > 0 && <span className="text-rose-300">(−{fmt(a.pending_out)} pendiente)</span>}
+      {loading && list.length === 0 ? (
+        <PageLoader text="Cargando cuentas…" />
+      ) : (
+        <>
+          <div className="card-grid">
+            {list.map((a, i) => (
+              <article key={a.id} className="nb-card nb-card--interactive entity-card animate-fade-up" style={{ '--i': i }}>
+                <div className="entity-card__top">
+                  <span className="tile tile--violet" aria-hidden="true">
+                    <Landmark size={18} />
+                  </span>
+                  <Badge tone={typeTone[a.account_type] || 'neutral'}>
+                    {typeLabel[a.account_type] || a.account_type}
+                  </Badge>
+                </div>
+                <div>
+                  <h2 className="entity-card__title" title={a.name}>{a.name}</h2>
+                  <p className="numeric account-balance" style={{ marginTop: '0.2rem' }}>
+                    {fmt(a.balance)}{' '}
+                    <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--nb-muted-ink)' }}>{a.currency}</span>
+                  </p>
+                </div>
+                {(a.pending_in > 0 || a.pending_out > 0) && (
+                  <div className="pending-row">
+                    {a.pending_in > 0 && <Badge tone="amber">+{fmt(a.pending_in)} pendiente</Badge>}
+                    {a.pending_out > 0 && <Badge tone="rose">−{fmt(a.pending_out)} pendiente</Badge>}
+                  </div>
+                )}
+                <p className="entity-card__note">El saldo cambia con cada movimiento al instante.</p>
+                <div className="entity-card__actions">
+                  <button
+                    type="button"
+                    onClick={() => openForm(a)}
+                    aria-label={`Editar cuenta: ${a.name}`}
+                    title="Editar"
+                    className="icon-btn"
+                  >
+                    <Pencil size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => remove(a)}
+                    aria-label={`Eliminar cuenta: ${a.name}`}
+                    title="Eliminar"
+                    className="icon-btn icon-btn--danger"
+                  >
+                    <Trash2 size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              </article>
+            ))}
+            {list.length === 0 && (
+              <div className="nb-card" style={{ gridColumn: '1 / -1' }}>
+                <EmptyState
+                  icon={Landmark}
+                  title="Sin cuentas"
+                  text="Crea tu primera cuenta: banco, efectivo, cripto o PayPal."
+                  action={
+                    <Button variant="primary" onClick={() => openForm()}>
+                      <Plus size={16} aria-hidden="true" /> Nueva cuenta
+                    </Button>
+                  }
+                />
               </div>
             )}
-            <p className="text-[11px] text-faint mt-1">El saldo cambia con cada movimiento al instante.</p>
-            <div className="flex gap-1 mt-4">
-              <button onClick={() => openForm(a)} aria-label="Editar" className="h-8 w-8 grid place-items-center rounded-lg border border-line text-mote hover:text-ink hover:bg-white/10 transition"><Pencil size={14} /></button>
-              <button onClick={() => remove(a.id)} aria-label="Eliminar" className="h-8 w-8 grid place-items-center rounded-lg border border-line text-mote hover:text-rose-400 hover:bg-rose-500/10 transition"><Trash2 size={14} /></button>
-            </div>
           </div>
-        ))}
-        {list.length === 0 && (
-          <div className="col-span-full glass">
-            <EmptyState icon={Landmark} title="Sin cuentas" text="Crea tu primera cuenta: banco, efectivo, cripto o PayPal." action={<Button variant="primary" onClick={() => openForm()}><Plus size={16} /> Nueva cuenta</Button>} />
-          </div>
-        )}
-      </div>
-      <Pager page={page} pages={pages} count={count} onPage={setPage} itemLabel="cuentas" />
+          <Pager page={page} pages={pages} count={count} onPage={setPage} itemLabel="cuentas" />
+        </>
+      )}
 
       <Modal open={modal} onClose={() => setModal(false)} title={form.id ? 'Editar cuenta' : 'Nueva cuenta'}>
-        <form onSubmit={(e) => { e.preventDefault(); save(); }} className="space-y-4">
+        <form onSubmit={(e) => { e.preventDefault(); save(); }} className="form-grid">
           <Field label="Nombre">
             <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="ej. Banco principal" required />
           </Field>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="form-grid form-grid--2">
             <Field label="Tipo">
               <Select value={form.account_type} onChange={(e) => setForm({ ...form, account_type: e.target.value })}>
                 {Object.entries(typeLabel).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -131,9 +192,9 @@ export default function Accounts() {
           <Field label="Balance">
             <Input type="number" step="any" value={form.balance} onChange={(e) => setForm({ ...form, balance: e.target.value })} required />
           </Field>
-          {error && <p className="text-sm text-rose-400">{error}</p>}
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="ghost" onClick={() => setModal(false)}>Cancelar</Button>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <div className="modal__actions">
+            <Button variant="ghost" onClick={() => setModal(false)}>Cancelar</Button>
             <Button type="submit" loading={saving}>{form.id ? 'Guardar' : 'Crear'}</Button>
           </div>
         </form>

@@ -30,8 +30,9 @@ class DailyRateViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def suggest(self, request):
-        capture_today_if_missing(request.user)
-        return Response(suggest_daily_rates(request.user))
+        suggestion = suggest_daily_rates(request.user)
+        capture_today_if_missing(request.user, suggestion=suggestion)
+        return Response(suggestion)
 
     @action(detail=False, methods=['post'])
     def upsert(self, request):
@@ -56,21 +57,25 @@ class DailyRateViewSet(viewsets.ModelViewSet):
                 'notes': request.data.get('notes', ''),
             },
         )
-        obj.refresh_from_db()
         return Response(DailyRateSerializer(obj).data)
 
     @action(detail=False, methods=['get'])
     def series(self, request):
-        days = int(request.query_params.get('days', 30))
-        qs = list(self.get_queryset()[:days])
+        try:
+            days = max(1, min(int(request.query_params.get('days', 30)), 365))
+        except (TypeError, ValueError):
+            days = 30
+        rows = DailyRate.objects.filter(user=request.user).order_by('-date').values_list(
+            'date', 'usd_bs', 'eur_bs', 'usdt_bs'
+        )[:days]
         return Response([
             {
-                'date': r.date.isoformat(),
-                'usd_bs': float(r.usd_bs) if r.usd_bs is not None else None,
-                'eur_bs': float(r.eur_bs) if r.eur_bs is not None else None,
-                'usdt_bs': float(r.usdt_bs) if r.usdt_bs is not None else None,
+                'date': r[0].isoformat(),
+                'usd_bs': float(r[1]) if r[1] is not None else None,
+                'eur_bs': float(r[2]) if r[2] is not None else None,
+                'usdt_bs': float(r[3]) if r[3] is not None else None,
             }
-            for r in qs
+            for r in rows
         ])
 
 

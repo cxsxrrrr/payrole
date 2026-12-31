@@ -110,7 +110,7 @@ export default function Dashboard() {
       {categoryMonths.length > 1 && (
         <div className="app-dash-category__filter">
           <Segmented
-            ariaLabel="Periodo de gastos por categoría"
+            ariaLabel="Periodo de egresos por categoría"
             value={activeCatMonth}
             onChange={setCatMonth}
             options={[
@@ -123,7 +123,7 @@ export default function Dashboard() {
       <CategoryDonutChart
         data={categoryChartData}
         periodLabel={categoryPeriodLabel}
-        ariaLabel="Gastos por categoría"
+        ariaLabel="Egresos por categoría"
       />
     </div>
   );
@@ -160,7 +160,7 @@ export default function Dashboard() {
   const heroValue = heroMode === 'total' ? fmtUsd(totalBalance) : fmtUsd(netFlow, true);
   const heroSub = heroMode === 'total'
     ? `${accountsCount} cuenta${accountsCount === 1 ? '' : 's'} · convertido a USD con tasas de hoy`
-    : `${netFlow >= 0 ? 'Positivo' : 'Negativo'} · ingresos − gastos históricos`;
+    : `${netFlow >= 0 ? 'Positivo' : 'Negativo'} · ingresos − egresos históricos`;
 
   const upcomingRows = (limit) =>
     upcoming.slice(0, limit).map((u, i) => {
@@ -269,7 +269,7 @@ export default function Dashboard() {
             <p className="lb-label">Flujo neto</p>
             <span className={`lb-amount ${netFlow >= 0 ? 'lb-pos' : 'lb-neg'}`} data-private>{fmtUsd(netFlow, true)}</span>
             <small className="app-slide-note">
-              Ingresos {fmtUsd(totalIncome)} · Gastos {fmtUsd(totalExpense)}
+              Ingresos {fmtUsd(totalIncome)} · Egresos {fmtUsd(totalExpense)}
             </small>
           </div>
         </div>
@@ -281,7 +281,7 @@ export default function Dashboard() {
         <div className="lb-actions">
           <Link to="/transactions?nuevo=gasto" className="lb-action">
             <span className="lb-action__tile"><ArrowDownRight size={26} strokeWidth={2.4} aria-hidden="true" /></span>
-            Gasto
+            Egreso
           </Link>
           <Link to="/transactions?nuevo=ingreso" className="lb-action">
             <span className="lb-action__tile"><ArrowUpRight size={26} strokeWidth={2.4} aria-hidden="true" /></span>
@@ -349,7 +349,7 @@ export default function Dashboard() {
                 <i className="chart-legend__swatch chart-legend__swatch--in" /> Ingresos
               </span>
               <span className="chart-legend__item">
-                <i className="chart-legend__swatch chart-legend__swatch--out" /> Gastos
+                <i className="chart-legend__swatch chart-legend__swatch--out" /> Egresos
               </span>
             </div>
           </div>
@@ -359,12 +359,12 @@ export default function Dashboard() {
               data={flowData}
               height={220}
               reducedMotion={reducedMotion}
-              ariaLabel="Gráfico de áreas del flujo de dinero de los últimos 6 meses: ingresos en verde menta y gastos en rojo."
+              ariaLabel="Gráfico de áreas del flujo de dinero de los últimos 6 meses: ingresos en verde menta y egresos en rojo."
             />
           </div>
         </div>
 
-        <h2>Gastos por categoría</h2>
+        <h2>Egresos por categoría</h2>
         {categoryPanel}
 
         <div className="lb-sec" style={{ margin: '28px 0 12px' }}>
@@ -378,7 +378,7 @@ export default function Dashboard() {
                 <span>
                   <b>{t.description}</b>
                   <small className="lb-label">
-                    {fmtShortDate(t.date)} · {t.type === 'income' ? 'Ingreso' : 'Gasto'}
+                    {fmtShortDate(t.date)} · {t.type === 'income' ? 'Ingreso' : 'Egreso'}
                   </small>
                 </span>
                 <b className={`numeric ${t.type === 'income' ? 'lb-pos' : 'lb-neg'}`} data-private>
@@ -492,7 +492,7 @@ export default function Dashboard() {
           <div className="lb-acts">
             <Link to="/transactions?nuevo=gasto" className="lb-act" style={{ '--c': 'var(--lb-lemon)' }}>
               <Plus size={22} aria-hidden="true" />
-              Registrar gasto
+              Registrar egreso
             </Link>
             <Link to="/transactions?nuevo=ingreso" className="lb-act" style={{ '--c': 'var(--lb-cobalt)' }}>
               <ArrowUpRight size={22} aria-hidden="true" />
@@ -527,7 +527,7 @@ export default function Dashboard() {
             <b className="lb-pos" data-private>+{fmtUsd(totalIncome)}</b>
           </div>
           <div className="lb-row">
-            <span>Gastos</span>
+            <span>Egresos</span>
             <b className="lb-neg" data-private>−{fmtUsd(totalExpense)}</b>
           </div>
         </section>
@@ -565,7 +565,7 @@ export default function Dashboard() {
                 <i className="chart-legend__swatch chart-legend__swatch--in" /> Ingresos
               </span>
               <span className="chart-legend__item">
-                <i className="chart-legend__swatch chart-legend__swatch--out" /> Gastos
+                <i className="chart-legend__swatch chart-legend__swatch--out" /> Egresos
               </span>
             </div>
           </div>
@@ -576,7 +576,7 @@ export default function Dashboard() {
                 data={flowData}
                 height={300}
                 reducedMotion={reducedMotion}
-                ariaLabel="Gráfico de áreas del flujo de dinero de los últimos 6 meses: ingresos en verde menta y gastos en rojo."
+                ariaLabel="Gráfico de áreas del flujo de dinero de los últimos 6 meses: ingresos en verde menta y egresos en rojo."
               />
             </div>
           </div>
@@ -584,7 +584,7 @@ export default function Dashboard() {
 
         <section className="lb-col-4" aria-labelledby="dash-category-title">
           <div className="lb-sec">
-            <h2 id="dash-category-title">Gastos por categoría</h2>
+            <h2 id="dash-category-title">Egresos por categoría</h2>
             <Badge tone="amber">{activeCatMonth === 'all' ? 'Todos los meses' : categoryPeriodLabel}</Badge>
           </div>
           {categoryPanel}

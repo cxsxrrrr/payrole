@@ -27,7 +27,7 @@ function Suspender() {
   );
 }
 
-const MARQUEE_ITEMS = ['Ingresos', 'Gastos', 'Servicios', 'Cambios', 'Pagos', 'Compartidos', 'Recordatorios', 'Calendario', 'BCV + P2P'];
+const MARQUEE_ITEMS = ['Ingresos', 'Egresos', 'Servicios', 'Cambios', 'Pagos', 'Compartidos', 'Recordatorios', 'Calendario', 'BCV + P2P'];
 
 function AuthGate({ children }) {
   const features = [
@@ -58,7 +58,7 @@ function AuthGate({ children }) {
               <span className="auth__underline">consola</span>.
             </h1>
             <p className="auth__lead">
-              <b>Ingresos, gastos, servicios, cripto a bolívares, pagos y gastos compartidos.</b>{' '}
+              <b>Ingresos, egresos, servicios, cripto a bolívares, pagos y gastos compartidos.</b>{' '}
               Centralizado, con gráficas y recordatorios para no perderte de nada.
             </p>
             <div className="auth__pills">

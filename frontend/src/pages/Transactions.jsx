@@ -257,7 +257,7 @@ export default function Transactions() {
             <ArrowRightLeft size={16} aria-hidden="true" /> Ingreso
           </Button>
           <Button variant="primary" onClick={() => openCreate('expense')}>
-            <Plus size={16} aria-hidden="true" /> Gasto
+            <Plus size={16} aria-hidden="true" /> Egreso
           </Button>
         </div>
       </header>
@@ -281,7 +281,7 @@ export default function Transactions() {
           options={[
             { value: '', label: 'Todas' },
             { value: 'income', label: 'Ingresos' },
-            { value: 'expense', label: 'Gastos' },
+            { value: 'expense', label: 'Egresos' },
           ]}
         />
       </div>
@@ -293,10 +293,10 @@ export default function Transactions() {
           <EmptyState
             icon={ArrowRightLeft}
             title={hasFilters ? 'Sin resultados' : 'Sin movimientos'}
-            text={hasFilters ? 'Prueba con otro término de búsqueda o cambia el filtro.' : 'Registra tu primer ingreso o gasto.'}
+            text={hasFilters ? 'Prueba con otro término de búsqueda o cambia el filtro.' : 'Registra tu primer ingreso o egreso.'}
             action={!hasFilters && (
               <Button onClick={() => openCreate('expense')}>
-                <Plus size={16} aria-hidden="true" /> Nuevo gasto
+                <Plus size={16} aria-hidden="true" /> Nuevo egreso
               </Button>
             )}
           />
@@ -396,7 +396,7 @@ export default function Transactions() {
                 value={form.transaction_type}
                 onChange={(e) => changeTransactionType(e.target.value)}
               >
-                <option value="expense">Gasto</option>
+                <option value="expense">Egreso</option>
                 <option value="income">Ingreso</option>
               </Select>
             </Field>
@@ -474,7 +474,7 @@ export default function Transactions() {
                   <Input
                     value={newCategoryName}
                     onChange={(e) => setNewCategoryName(e.target.value)}
-                    placeholder={`Nueva categoría de ${form.transaction_type === 'income' ? 'ingreso' : 'gasto'}`}
+                    placeholder={`Nueva categoría de ${form.transaction_type === 'income' ? 'ingreso' : 'egreso'}`}
                     aria-label="Nombre de la nueva categoría"
                     maxLength={100}
                     onKeyDown={(e) => {

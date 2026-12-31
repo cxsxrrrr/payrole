@@ -166,7 +166,7 @@ export default function Services() {
         <div>
           <h1>Servicios</h1>
           <p className="app-sub">
-            {activeCount} activos · gasto mensual aprox.{' '}
+            {activeCount} activos · egreso mensual aprox.{' '}
             <span className="highlight">${fmt(total)}</span>
           </p>
         </div>

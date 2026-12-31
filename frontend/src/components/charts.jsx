@@ -241,7 +241,7 @@ export const AreaFlowChart = memo(function AreaFlowChart({
               <b>${fmtMoney.format(Number(activeData.income) || 0)}</b>
             </p>
             <p className="chart-tooltip__row">
-              <i className="chart-dot chart-dot--out" /> Gastos
+              <i className="chart-dot chart-dot--out" /> Egresos
               <b>${fmtMoney.format(Number(activeData.expense) || 0)}</b>
             </p>
           </div>
@@ -254,7 +254,7 @@ export const AreaFlowChart = memo(function AreaFlowChart({
             <tr>
               <th scope="col">Mes</th>
               <th scope="col">Ingresos (USD)</th>
-              <th scope="col">Gastos (USD)</th>
+              <th scope="col">Egresos (USD)</th>
             </tr>
           </thead>
           <tbody>
@@ -301,7 +301,7 @@ function buildDonutSegments(rows, total) {
 
 export const CategoryDonutChart = memo(function CategoryDonutChart({
   data = [],
-  ariaLabel = 'Gastos por categoría',
+  ariaLabel = 'Egresos por categoría',
   periodLabel = 'Todos',
 }) {
   const { total, rows } = useMemo(() => {
@@ -318,7 +318,7 @@ export const CategoryDonutChart = memo(function CategoryDonutChart({
   }, [data]);
 
   if (!total) {
-    return <p className="cat-chart__empty">Sin gastos en este periodo.</p>;
+    return <p className="cat-chart__empty">Sin egresos en este periodo.</p>;
   }
 
   const radius = 54;

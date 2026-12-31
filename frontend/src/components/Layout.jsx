@@ -303,7 +303,7 @@ export default function Layout() {
                   onClick={() => handleNavigate('/transactions', 'topbar')}
                 >
                   <span className="lb-btn__label">
-                    <Plus size={16} aria-hidden="true" /> Nuevo gasto
+                    <Plus size={16} aria-hidden="true" /> Nuevo egreso
                   </span>
                 </Link>
               </div>
@@ -333,10 +333,9 @@ export default function Layout() {
             <div className="lb-prism" aria-hidden="true" />
 
             <header className="lb-top">
-              <Link to="/" className="lb-btn lb-btn--sm app-mobile-brand" aria-label="Payrole — ir al dashboard">
-                <span className="lb-btn__label">
-                  <BrandMark />Payrole
-                </span>
+              <Link to="/" className="app-mobile-brand" aria-label="Payrole — ir al dashboard">
+                <BrandMark />
+                <span>Payrole</span>
               </Link>
               <div className="lb-cluster lb-glass">
                 <NotificationsButton variant="cluster" />

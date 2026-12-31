@@ -48,7 +48,7 @@ const moreItems = [
   { path: '/payments', label: 'Pagos', icon: CreditCard },
   { path: '/savings', label: 'Ahorros', icon: PiggyBank },
   { path: '/reminders', label: 'Recordatorios', icon: Bell },
-  { path: '/splits', label: 'Gastos compartidos', icon: HandCoins },
+  { path: '/splits', label: 'Compartidos', icon: HandCoins },
 ];
 
 const ROUTE_TITLES = {
@@ -453,7 +453,7 @@ export default function Layout() {
                   <Link
                     key={item.path}
                     to={item.path}
-                    className={`lb-btn ${item.path === '/splits' ? 'app-sheet-wide' : ''}`.trim()}
+                    className="lb-btn"
                     onPointerEnter={() => prefetchPage(item.path)}
                   >
                     <span className="lb-btn__label">

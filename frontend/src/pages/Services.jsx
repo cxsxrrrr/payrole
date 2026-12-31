@@ -314,12 +314,12 @@ export default function Services() {
             </Field>
           </div>
           <div className="form-grid form-grid--2">
-            <Field label="Ciclo">
+            <Field label="Ciclo" className="app-field--full">
               <Select value={form.billing_cycle} onChange={(e) => setForm({ ...form, billing_cycle: e.target.value })}>
                 {Object.entries(cycleLabel).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </Select>
             </Field>
-            <Field label="Próximo pago">
+            <Field label="Próximo pago" className="app-field--full">
               <Input type="date" value={form.next_payment_date} onChange={(e) => setForm({ ...form, next_payment_date: e.target.value })} required />
             </Field>
           </div>

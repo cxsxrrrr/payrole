@@ -14,7 +14,7 @@ def partial_sum(transaction):
     )
 
 
-def balance_impact_tx(transaction, amount=None, status=None):
+def balance_impact_tx(transaction, amount=None, status=None, tx_type=None):
     """Impacto que una transacción debe tener sobre el saldo de la cuenta.
     - completed  → ± monto total (+ ingreso / − gasto)
     - pending    → ± abonos parciales realizados
@@ -22,7 +22,8 @@ def balance_impact_tx(transaction, amount=None, status=None):
     """
     amount = transaction.amount if amount is None else Decimal(str(amount))
     status = transaction.status if status is None else status
-    sign = Decimal('1') if transaction.transaction_type == 'income' else Decimal('-1')
+    tx_type = transaction.transaction_type if tx_type is None else tx_type
+    sign = Decimal('1') if tx_type == 'income' else Decimal('-1')
     if status == 'cancelled':
         return Decimal('0')
     if status == 'completed':
@@ -42,10 +43,17 @@ def adjust_after_create(transaction):
     apply_delta(transaction.account, balance_impact_tx(transaction))
 
 
-def adjust_after_update(transaction, old_amount, old_status):
-    old_impact = balance_impact_tx(transaction, amount=old_amount, status=old_status)
+def adjust_after_update(transaction, old_account, old_amount, old_status, old_type):
+    """Revierte el impacto anterior y aplica el nuevo, incluso si cambia la cuenta o el tipo."""
+    old_impact = balance_impact_tx(
+        transaction, amount=old_amount, status=old_status, tx_type=old_type,
+    )
     new_impact = balance_impact_tx(transaction)
-    apply_delta(transaction.account, new_impact - old_impact)
+    if old_account is not None and old_account.pk != transaction.account_id:
+        apply_delta(old_account, -old_impact)
+        apply_delta(transaction.account, new_impact)
+    else:
+        apply_delta(transaction.account, new_impact - old_impact)
 
 
 def adjust_after_delete(transaction):

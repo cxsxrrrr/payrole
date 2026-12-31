@@ -5,7 +5,7 @@ import { Badge, Button, EmptyState, Field, Input, Modal, PanelLoader, Select, Te
 import { useToast } from '../components/toast-context';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import useDebouncedValue from '../hooks/useDebouncedValue';
-import { ArrowRightLeft, Plus, Search, Trash2, Pencil, Coins } from 'lucide-react';
+import { ArrowRightLeft, Plus, Search, Trash2, Pencil, Coins, Copy } from 'lucide-react';
 
 function fmtAmount(v) {
   return Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -13,11 +13,17 @@ function fmtAmount(v) {
 
 const STATUS_LABEL = { completed: 'Completado', pending: 'Pendiente', cancelled: 'Cancelado' };
 
+function nowLocalInput() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 const emptyForm = {
   transaction_type: 'expense',
   amount: '',
   description: '',
-  date: new Date().toISOString().slice(0, 16),
+  date: nowLocalInput(),
   account: '',
   category: '',
   status: 'completed',
@@ -31,6 +37,7 @@ export default function Transactions() {
   const [list, setList] = useState([]);
   const [accounts, setAccounts] = useState([]);
   const [accountsLoaded, setAccountsLoaded] = useState(false);
+  const [categoriesLoaded, setCategoriesLoaded] = useState(false);
   const [categories, setCategories] = useState([]);
   const [searchParams, setSearchParams] = useSearchParams();
   const [loading, setLoading] = useState(true);
@@ -89,27 +96,42 @@ export default function Transactions() {
       .finally(() => { if (active) setAccountsLoaded(true); });
     getAllCached('/transactions/categories/', {}, { ttl: 60000 })
       .then((rows) => { if (active) setCategories(rows); })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => { if (active) setCategoriesLoaded(true); });
     return () => { active = false; };
   }, []);
+
+  const preferredAccount = () => (
+    accounts.find((a) => a.is_default && a.is_active !== false)
+    || accounts.find((a) => a.is_active !== false)
+    || accounts[0]
+  );
+
+  const firstCategoryFor = (type) => (
+    categories.find((c) => !c.transaction_type || c.transaction_type === type)?.id || ''
+  );
 
   // Accesos directos del dashboard/topbar: /transactions?nuevo=gasto|ingreso
   useEffect(() => {
     const nuevo = searchParams.get('nuevo');
-    if (!nuevo || !accountsLoaded) return;
+    if (!nuevo || !accountsLoaded || !categoriesLoaded) return;
     const type = nuevo === 'ingreso' || nuevo === 'income' ? 'income' : 'expense';
+    const preferred = preferredAccount();
     setForm({
       ...emptyForm,
       transaction_type: type,
-      account: accounts[0]?.id || '',
-      date: new Date().toISOString().slice(0, 16),
+      account: preferred?.id || '',
+      category: firstCategoryFor(type),
+      date: nowLocalInput(),
     });
     setError('');
+    setCatCreating(false);
     setModal('create');
     const next = new URLSearchParams(searchParams);
     next.delete('nuevo');
     setSearchParams(next, { replace: true });
-  }, [searchParams, accountsLoaded, accounts, setSearchParams]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, accountsLoaded, categoriesLoaded, accounts, categories, setSearchParams]);
 
   // Revalidación silenciosa en segundo plano
   useAutoRefresh(() => {
@@ -122,7 +144,31 @@ export default function Transactions() {
   const isDebouncing = search !== debouncedSearch;
 
   const openCreate = (type = 'expense') => {
-    setForm({ ...emptyForm, transaction_type: type, account: accounts[0]?.id || '', date: new Date().toISOString().slice(0, 16) });
+    const preferred = preferredAccount();
+    setForm({
+      ...emptyForm,
+      transaction_type: type,
+      account: preferred?.id || '',
+      category: firstCategoryFor(type),
+      date: nowLocalInput(),
+    });
+    setError('');
+    setCatCreating(false);
+    setCatError('');
+    setNewCategoryName('');
+    setModal('create');
+  };
+
+  const openDuplicate = (t) => {
+    setForm({
+      transaction_type: t.transaction_type,
+      amount: Number(t.amount),
+      description: t.description,
+      date: nowLocalInput(),
+      account: t.account,
+      category: t.category || '',
+      status: t.status,
+    });
     setError('');
     setCatCreating(false);
     setCatError('');
@@ -157,7 +203,12 @@ export default function Transactions() {
     setForm((prev) => {
       const selected = categories.find((c) => String(c.id) === String(prev.category));
       const stillValid = selected && (!selected.transaction_type || selected.transaction_type === transactionType);
-      return { ...prev, transaction_type: transactionType, category: stillValid ? prev.category : '' };
+      const fallback = categories.find((c) => !c.transaction_type || c.transaction_type === transactionType);
+      return {
+        ...prev,
+        transaction_type: transactionType,
+        category: stillValid ? prev.category : (fallback?.id || ''),
+      };
     });
   };
 
@@ -350,6 +401,15 @@ export default function Transactions() {
                             <Coins size={14} aria-hidden="true" /> Abonar
                           </Button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => openDuplicate(t)}
+                          aria-label={`Duplicar transacción: ${t.description}`}
+                          title="Duplicar"
+                          className="icon-btn"
+                        >
+                          <Copy size={14} aria-hidden="true" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => openEdit(t)}

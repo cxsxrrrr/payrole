@@ -658,7 +658,7 @@ function ExpenseForm({ group, expense, onClose, onSave }) {
         />
       </Field>
       <div className="form-grid form-grid--2">
-        <Field label={`Monto (${group.currency})`}>
+        <Field label={`Monto (${group.currency})`} className="app-field--full">
           <Input
             type="number"
             step="0.01"
@@ -670,7 +670,7 @@ function ExpenseForm({ group, expense, onClose, onSave }) {
             inputMode="decimal"
           />
         </Field>
-        <Field label="Fecha">
+        <Field label="Fecha" className="app-field--full">
           <Input type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} required />
         </Field>
       </div>
@@ -821,7 +821,7 @@ function SettlementForm({ group, prefill, onClose, onSave }) {
         </Field>
       </div>
       <div className="form-grid form-grid--2">
-        <Field label={`Monto (${group.currency})`}>
+        <Field label={`Monto (${group.currency})`} className="app-field--full">
           <Input
             type="number"
             step="0.01"
@@ -833,7 +833,7 @@ function SettlementForm({ group, prefill, onClose, onSave }) {
             inputMode="decimal"
           />
         </Field>
-        <Field label="Fecha">
+        <Field label="Fecha" className="app-field--full">
           <Input type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} required />
         </Field>
       </div>

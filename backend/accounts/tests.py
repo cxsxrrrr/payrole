@@ -492,6 +492,57 @@ class LedgerBalanceTests(APITestCase):
             self.assertEqual(Transaction.objects.filter(description='Pago - Netflix', status='completed').count(), 1)
 
 
+    def test_edit_transaction_account_and_type_adjusts_both_balances(self):
+        from transactions.models import Category
+        from accounts.models import Account
+        second = Account.objects.create(
+            user=self.user, name='Banco 2', account_type='bank', currency='USD', balance=Decimal('500'),
+        )
+        income_cat = Category.objects.create(user=self.user, name='Ingresos', transaction_type='income')
+        tid = self.tx('expense', '200')
+        self.assertEqual(self.balance(), Decimal('800'))
+
+        # Cambiar de cuenta: devuelve 200 a la primera y descuenta 200 de la segunda
+        res = self.client.patch(reverse('transaction-detail', args=[tid]), {'account': second.id}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(self.balance(), Decimal('1000'))
+        second.refresh_from_db()
+        self.assertEqual(second.balance, Decimal('300'))
+
+        # Cambiar de egreso a ingreso: suma 200 en la cuenta nueva
+        res = self.client.patch(
+            reverse('transaction-detail', args=[tid]),
+            {'transaction_type': 'income', 'category': income_cat.id},
+            format='json',
+        )
+        self.assertEqual(res.status_code, 200, res.data)
+        second.refresh_from_db()
+        self.assertEqual(second.balance, Decimal('700'))
+
+        # Cambiar monto: ajusta solo la diferencia
+        res = self.client.patch(reverse('transaction-detail', args=[tid]), {'amount': '50.00'}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        second.refresh_from_db()
+        self.assertEqual(second.balance, Decimal('550'))
+        self.assertEqual(self.balance(), Decimal('1000'))
+
+    def test_manual_payment_deducts_account_and_creates_expense(self):
+        from unittest import mock
+        from transactions.models import Transaction
+        payment = Payment.objects.create(
+            user=self.user, account=self.account, amount=Decimal('10.00'),
+            currency='USD', description='Manual', status='pending',
+        )
+        with mock.patch('payments.services.simulate_outcome', return_value=True):
+            res = self.client.post(reverse('payment-process', args=[payment.id]), format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data['status'], 'completed')
+        self.assertEqual(self.balance(), Decimal('990'))
+        tx = Transaction.objects.get(user=self.user, description='Manual')
+        self.assertEqual(tx.transaction_type, 'expense')
+        self.assertEqual(tx.category.name, 'Pagos')
+
+
 class ConversionTests(APITestCase):
     def setUp(self):
         self.user = User.objects.create_user(username='u7', email='u7@test.com', password='S3gura#123')

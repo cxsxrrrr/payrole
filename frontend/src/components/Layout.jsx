@@ -9,7 +9,7 @@ import BrandMark from './BrandMark';
 import useMediaQuery from '../hooks/useMediaQuery';
 import {
   LayoutDashboard, ArrowRightLeft, Wallet, CreditCard, Bell, Repeat, Landmark, LogOut,
-  ChevronLeft, CalendarDays, Plus, Eye, EyeOff, HandCoins, X, Menu, PiggyBank,
+  ChevronLeft, CalendarDays, Plus, Eye, EyeOff, HandCoins, X, Menu, PiggyBank, CalendarClock,
 } from 'lucide-react';
 
 const nav = [
@@ -21,6 +21,7 @@ const nav = [
       { path: '/transactions', label: 'Transacciones', icon: ArrowRightLeft },
       { path: '/accounts', label: 'Cuentas', icon: Landmark },
       { path: '/savings', label: 'Ahorros', icon: PiggyBank },
+      { path: '/recurring', label: 'Recurrentes', icon: CalendarClock },
     ],
   },
   {
@@ -47,6 +48,7 @@ const moreItems = [
   { path: '/exchanges', label: 'Cambios', icon: Repeat },
   { path: '/payments', label: 'Pagos', icon: CreditCard },
   { path: '/savings', label: 'Ahorros', icon: PiggyBank },
+  { path: '/recurring', label: 'Recurrentes', icon: CalendarClock },
   { path: '/reminders', label: 'Recordatorios', icon: Bell },
   { path: '/splits', label: 'Gastos compartidos', icon: HandCoins },
 ];
@@ -60,6 +62,7 @@ const ROUTE_TITLES = {
   '/exchanges': 'Cambios',
   '/payments': 'Pagos',
   '/savings': 'Ahorros',
+  '/recurring': 'Recurrentes',
   '/reminders': 'Recordatorios',
   '/splits': 'Gastos compartidos',
 };

@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Category, Transaction
+from .models import Category, Transaction, RecurringIncome
 
 
 @admin.register(Category)
@@ -14,3 +14,10 @@ class TransactionAdmin(admin.ModelAdmin):
     list_filter = ['transaction_type', 'status', 'date']
     search_fields = ['description', 'user__email']
     date_hierarchy = 'date'
+
+
+@admin.register(RecurringIncome)
+class RecurringIncomeAdmin(admin.ModelAdmin):
+    list_display = ['name', 'user', 'account', 'amount', 'currency', 'frequency', 'next_date', 'status']
+    list_filter = ['status', 'frequency', 'currency']
+    search_fields = ['name', 'user__email']

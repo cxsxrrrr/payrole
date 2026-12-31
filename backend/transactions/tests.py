@@ -87,3 +87,161 @@ class CategoryApiTests(APITestCase):
         )
         self.assertEqual(foreign.status_code, 400)
         self.assertIn('category', foreign.data)
+
+
+class RecurringIncomeTests(APITestCase):
+    def setUp(self):
+        from datetime import date
+        from decimal import Decimal
+        from accounts.models import Account
+        self.today = date.today()
+        self.user = User.objects.create_user(
+            username='recuser', email='rec@test.com', password='S3gura#123'
+        )
+        self.other = User.objects.create_user(
+            username='otherrec', email='otherrec@test.com', password='S3gura#123'
+        )
+        self.account = Account.objects.create(
+            user=self.user, name='Banco', account_type='bank', currency='USD',
+            balance=Decimal('1000'), is_default=True,
+        )
+        self.other_account = Account.objects.create(
+            user=self.other, name='Ajeno', account_type='bank', currency='USD',
+            balance=Decimal('500'),
+        )
+        self.ves_account = Account.objects.create(
+            user=self.user, name='VES', account_type='bank', currency='VES',
+            balance=Decimal('0'),
+        )
+        self.client.force_authenticate(user=self.user)
+        self.url = '/api/transactions/recurring/'
+
+    def _create(self, **overrides):
+        payload = {
+            'name': 'Nómina',
+            'account': self.account.id,
+            'amount': '350.00',
+            'currency': 'USD',
+            'frequency': 'monthly',
+            'next_date': self.today.isoformat(),
+            'status': 'active',
+        }
+        payload.update(overrides)
+        return self.client.post(self.url, payload, format='json')
+
+    def test_automatic_due_generation_is_idempotent_and_updates_balance(self):
+        from decimal import Decimal
+        from transactions.models import Transaction
+        res = self._create()
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data['account_name'], 'Banco')
+
+        # Listar procesa los vencidos y crea la transacción de ingreso
+        listing = self.client.get(self.url)
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(listing.data['count'], 1)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, Decimal('1350'))
+        tx = Transaction.objects.get(user=self.user)
+        self.assertEqual(tx.transaction_type, 'income')
+        self.assertEqual(tx.amount, Decimal('350'))
+        self.assertEqual(tx.description, 'Nómina')
+        self.assertEqual(tx.category.name, 'Ingresos recurrentes')
+        self.assertEqual(tx.status, 'completed')
+        recurring = listing.data['results'][0]
+        self.assertGreater(recurring['next_date'], self.today.isoformat())
+
+        # Segunda consulta no duplica
+        self.client.get(self.url)
+        self.assertEqual(Transaction.objects.filter(user=self.user).count(), 1)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, Decimal('1350'))
+
+    def test_dashboard_processes_due_income_automatically(self):
+        from decimal import Decimal
+        self._create(name='Bono', amount='50.00')
+        res = self.client.get('/api/dashboard/summary/', format='json')
+        self.assertEqual(res.status_code, 200)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, Decimal('1050'))
+        self.assertEqual(res.data['total_income'], 50.0)
+
+    def test_biweekly_catches_up_missed_occurrences(self):
+        from datetime import timedelta
+        from decimal import Decimal
+        from transactions.models import Transaction
+        start = self.today - timedelta(days=15)
+        res = self._create(name='Quincena', amount='100.00', frequency='biweekly', next_date=start.isoformat())
+        self.assertEqual(res.status_code, 201, res.data)
+        listing = self.client.get(self.url).data
+        # Ocurrencias: start y start + 14 días (ambas <= hoy)
+        self.assertEqual(Transaction.objects.filter(user=self.user).count(), 2)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, Decimal('1200'))
+        self.assertEqual(
+            listing['results'][0]['next_date'],
+            (start + timedelta(days=28)).isoformat(),
+        )
+
+    def test_paused_is_ignored_until_toggled(self):
+        from datetime import timedelta
+        from decimal import Decimal
+        from transactions.models import Transaction
+        res = self._create(status='paused', next_date=(self.today - timedelta(days=1)).isoformat())
+        rid = res.data['id']
+        self.client.get(self.url)
+        self.assertEqual(Transaction.objects.filter(user=self.user).count(), 0)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, Decimal('1000'))
+
+        toggled = self.client.post(f'{self.url}{rid}/toggle/')
+        self.assertEqual(toggled.status_code, 200)
+        self.assertEqual(toggled.data['status'], 'active')
+        self.client.get(self.url)
+        self.assertEqual(Transaction.objects.filter(user=self.user).count(), 1)
+
+    def test_run_action_registers_next_occurrence_immediately(self):
+        from datetime import timedelta
+        from decimal import Decimal
+        from transactions.models import Transaction
+        future = self.today + timedelta(days=5)
+        res = self._create(next_date=future.isoformat(), frequency='weekly', amount='75.00')
+        rid = res.data['id']
+        run = self.client.post(f'{self.url}{rid}/run/')
+        self.assertEqual(run.status_code, 201, run.data)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, Decimal('1075'))
+        self.assertEqual(Transaction.objects.filter(user=self.user).count(), 1)
+        self.assertEqual(run.data['recurring']['next_date'], (future + timedelta(days=7)).isoformat())
+
+    def test_validation_account_owner_currency_and_amount(self):
+        foreign = self._create(account=self.other_account.id)
+        self.assertEqual(foreign.status_code, 400)
+        self.assertIn('account', foreign.data)
+
+        mismatch = self._create(account=self.account.id, currency='VES')
+        self.assertEqual(mismatch.status_code, 400)
+        self.assertIn('account', mismatch.data)
+
+        zero = self._create(amount='0')
+        self.assertEqual(zero.status_code, 400)
+        self.assertIn('amount', zero.data)
+
+    def test_next_occurrence_handles_month_end_and_leap_year(self):
+        from datetime import date
+        from transactions.recurring import next_occurrence
+        self.assertEqual(next_occurrence(date(2027, 1, 31), 'monthly'), date(2027, 2, 28))
+        self.assertEqual(next_occurrence(date(2028, 2, 29), 'yearly'), date(2029, 2, 28))
+        self.assertEqual(next_occurrence(date(2026, 12, 31), 'monthly'), date(2027, 1, 31))
+        self.assertEqual(next_occurrence(date(2026, 12, 31), 'weekly'), date(2027, 1, 7))
+
+    def test_other_users_recurring_are_isolated(self):
+        from transactions.models import RecurringIncome
+        RecurringIncome.objects.create(
+            user=self.other, name='Ajena', account=self.other_account,
+            amount='10.00', currency='USD', frequency='monthly', next_date=self.today,
+        )
+        listing = self.client.get(self.url).data
+        self.assertEqual(listing['count'], 0)
+        self.other_account.refresh_from_db()
+        self.assertEqual(self.other_account.balance, 500)

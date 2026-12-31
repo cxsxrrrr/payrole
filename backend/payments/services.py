@@ -44,10 +44,20 @@ def advance_cycle_date(service):
     service.save(update_fields=['next_payment_date'])
 
 
-def record_service_expense(payment):
+def _payment_category(user, name, color):
+    from transactions.models import Category
+    category, _ = Category.objects.get_or_create(
+        user=user,
+        name=name,
+        transaction_type='expense',
+        defaults={'color': color, 'is_default': True},
+    )
+    return category
+
+
+def _record_payment_expense(payment, description, category_name, color, service=None):
     from transactions.models import Transaction
     from transactions.services import adjust_after_create
-    # Cada pago genera su propio movimiento, aunque sea del mismo servicio y monto.
     account = payment.account
     if account is None or account.currency != payment.currency:
         account = account_for_payment(payment.user, payment.currency)
@@ -56,16 +66,39 @@ def record_service_expense(payment):
     tx = Transaction.objects.create(
         user=payment.user,
         account=account,
+        category=_payment_category(payment.user, category_name, color),
         transaction_type='expense',
         amount=payment.amount,
-        description=f"Pago - {payment.service.name}",
+        description=description,
         date=payment.paid_at or timezone.now(),
         status='completed',
-        is_recurring=True,
-        service_link=payment.service,
+        is_recurring=bool(service),
+        service_link=service,
     )
     adjust_after_create(tx)
     return tx
+
+
+def record_service_expense(payment):
+    # Cada pago genera su propio movimiento, aunque sea del mismo servicio y monto.
+    return _record_payment_expense(
+        payment,
+        description=f"Pago - {payment.service.name}",
+        category_name='Servicios',
+        color='#2f4bff',
+        service=payment.service,
+    )
+
+
+def record_manual_payment_expense(payment):
+    """Un pago manual completado también descuenta el saldo de la cuenta."""
+    description = (payment.description or '').strip() or 'Pago manual'
+    return _record_payment_expense(
+        payment,
+        description=description,
+        category_name='Pagos',
+        color='#ff8a3d',
+    )
 
 
 def mark_service_reminders_sent(service):
@@ -94,6 +127,8 @@ def process_payment(payment):
         record_service_expense(payment)
         mark_service_reminders_sent(payment.service)
         advance_cycle_date(payment.service)
+    else:
+        record_manual_payment_expense(payment)
     return payment
 
 

@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.db.models import Sum, F, Value, DecimalField, ExpressionWrapper
 from django.db.models.functions import Coalesce
 from rest_framework import serializers
-from .models import Category, Transaction, PartialPayment
+from .models import Category, Transaction, PartialPayment, RecurringIncome
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -86,3 +86,43 @@ class TransactionSerializer(serializers.ModelSerializer):
 
     def get_remaining(self, obj):
         return float(Decimal(str(obj.amount)) - self._paid(obj))
+
+
+class RecurringIncomeSerializer(serializers.ModelSerializer):
+    account_name = serializers.CharField(source='account.name', read_only=True)
+
+    class Meta:
+        model = RecurringIncome
+        fields = [
+            'id', 'name', 'account', 'account_name', 'amount', 'currency',
+            'frequency', 'next_date', 'status', 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['created_at', 'updated_at']
+
+    def validate_amount(self, value):
+        if value is None or value <= 0:
+            raise serializers.ValidationError('El monto debe ser mayor que cero.')
+        return value
+
+    def validate_name(self, value):
+        value = (value or '').strip()
+        if not value:
+            raise serializers.ValidationError('Escribe un nombre para el ingreso.')
+        return value
+
+    def validate(self, attrs):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        account = attrs.get('account', getattr(self.instance, 'account', None))
+        currency = attrs.get('currency', getattr(self.instance, 'currency', None))
+        if account is not None:
+            if user is not None and account.user_id != user.id:
+                raise serializers.ValidationError({'account': 'Esta cuenta no te pertenece.'})
+            if not currency:
+                attrs['currency'] = account.currency
+                currency = account.currency
+            if currency and account.currency != currency:
+                raise serializers.ValidationError({
+                    'account': f'La cuenta debe estar en {currency} para este ingreso.',
+                })
+        return attrs

@@ -10,7 +10,7 @@ import useReducedMotion from '../hooks/useReducedMotion';
 import useMediaQuery from '../hooks/useMediaQuery';
 import {
   ArrowUpRight, ArrowDownRight, Landmark, BellRing, Clock3, Wallet2, RefreshCw, ArrowRight,
-  Plus, Repeat, CalendarDays, Bell, HandCoins, PiggyBank,
+  Plus, Repeat, CalendarDays, Bell, HandCoins, PiggyBank, CalendarClock,
 } from 'lucide-react';
 
 function fmtRate(value) {
@@ -353,6 +353,11 @@ export default function Dashboard() {
             <PiggyBank size={26} aria-hidden="true" />
             <b>Ahorros</b>
             <small>Metas y simulador.</small>
+          </Link>
+          <Link to="/recurring" className="lb-tile">
+            <CalendarClock size={26} aria-hidden="true" />
+            <b>Recurrentes</b>
+            <small>Nómina y fijos.</small>
           </Link>
         </div>
 

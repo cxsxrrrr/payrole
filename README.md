@@ -95,6 +95,7 @@ cd frontend && npm run build        # verificación de compilación
 | Pagos | Métodos de pago (tarjeta/PayPal) + pagos centralizados con procesamiento simulado |
 | Recordatorios | Auto-generados por servicios activos + CRUD + dismiss/snooze + envío por Telegram/email |
 | Ahorros | Metas de ahorro (PC, viaje, etc.) con abonos/retiros e historial + simulador de cuenta de ahorros con interés compuesto configurable |
+| Recurrentes | Ingresos recurrentes (nómina, alquiler, bono…) semanales, quincenales, mensuales o anuales que se registran solos en la cuenta y suman al saldo |
 | Gastos compartidos | Grupos con miembros, gastos repartidos en partes iguales / montos exactos / porcentajes / partes, saldos por miembro, sugerencias de liquidación, pagos entre miembros e **invitaciones a otras cuentas de Payrole** por correo: el invitado recibe una notificación en la campana y puede aceptar o rechazar; al aceptar se vincula como miembro y comparte el grupo (API `/api/splits/…` y `/api/splits/notifications/…`) |
 | Dashboard | Hero con balance total / flujo neto, balance histórico, balances por moneda, flujo mensual (6 meses), próximos vencimientos con botón "Pagar", movimientos recientes y accesos rápidos |
 
@@ -157,6 +158,22 @@ Módulo `/savings` (API `/api/savings/`):
   configuración por usuario (interés anual %, capital inicial, abono mensual, plazo
   en meses y moneda) y devuelve saldo final, total aportado, interés ganado y la
   proyección mes a mes con interés compuesto mensual.
+
+## Ingresos recurrentes
+
+Módulo **Recurrentes** (`/recurring`, API `/api/transactions/recurring/`):
+
+- Configura nombre, monto, cuenta, frecuencia (semanal, quincenal, mensual o
+  anual), próxima fecha y estado (activo/pausado). La moneda se toma de la cuenta.
+- Al llegar la fecha se crea automáticamente una transacción de ingreso con
+  categoría **«Ingresos recurrentes»**, se suma al saldo de la cuenta y se avanza
+  la próxima fecha (conservando el día; en meses cortos usa el último día).
+  Si hubo varias fechas vencidas, se ponen al día automáticamente.
+- El procesamiento ocurre al abrir el dashboard, Transacciones o Recurrentes, y
+  también por Celery (`run-recurring-incomes` cada hora) o a mano:
+  `python manage.py run_recurring_incomes`.
+- Acciones: **Registrar ahora** (adelanta la próxima ocurrencia), pausar/activar,
+  editar y eliminar (los ingresos ya generados se conservan).
 
 ## Calendario de pagos
 

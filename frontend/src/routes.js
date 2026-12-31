@@ -9,6 +9,7 @@ export const pageLoaders = {
   '/calendar': () => import('./pages/Calendar'),
   '/splits': () => import('./pages/Splits'),
   '/savings': () => import('./pages/Savings'),
+  '/recurring': () => import('./pages/Recurring'),
 };
 
 export function prefetchPage(path) {

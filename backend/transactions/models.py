@@ -60,6 +60,43 @@ class Transaction(models.Model):
         return f"{self.transaction_type} - {self.amount} {self.account.currency}"
 
 
+class RecurringIncome(models.Model):
+    FREQUENCY_CHOICES = [
+        ('weekly', 'Semanal'),
+        ('biweekly', 'Quincenal'),
+        ('monthly', 'Mensual'),
+        ('yearly', 'Anual'),
+    ]
+    STATUS_CHOICES = [
+        ('active', 'Activo'),
+        ('paused', 'Pausado'),
+    ]
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='recurring_incomes'
+    )
+    name = models.CharField(max_length=150)
+    account = models.ForeignKey(
+        'accounts.Account', on_delete=models.CASCADE, related_name='recurring_incomes'
+    )
+    amount = models.DecimalField(max_digits=18, decimal_places=8)
+    currency = models.CharField(max_length=10, default='USD')
+    frequency = models.CharField(max_length=12, choices=FREQUENCY_CHOICES, default='monthly')
+    next_date = models.DateField()
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='active')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['next_date', 'id']
+        indexes = [
+            models.Index(fields=['user', 'status', 'next_date'], name='recinc_user_status_date_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.name} ({self.amount} {self.currency})'
+
+
 class PartialPayment(models.Model):
     """Abono parcial sobre una transacción pendiente (ej. ingresos pagados por partes)."""
 

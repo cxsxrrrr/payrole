@@ -392,6 +392,9 @@ class SplitInvitationTests(APITestCase):
             SplitInvitation.objects.filter(group_id=group_id, invited_user=self.owner).exists()
         )
 
+        self.assertEqual(res.data['invitations_created'][0]['email'], 'guest@test.com')
+        self.assertEqual(res.data['unmatched_emails'], ['nadie@example.com'])
+
         notifs = self.guest_client.get(reverse('notification-list'), format='json').data
         self.assertEqual(len(notifs), 1)
         self.assertEqual(notifs[0]['kind'], 'split_invitation')

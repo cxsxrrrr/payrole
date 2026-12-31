@@ -3,6 +3,8 @@ from decimal import Decimal
 from django.db import transaction
 from rest_framework import serializers
 
+from accounts.models import User
+
 from .models import (
     ExpenseShare, GroupMember, Notification, SplitExpense, SplitGroup,
     SplitInvitation, SplitSettlement,
@@ -85,6 +87,8 @@ class SplitGroupSerializer(serializers.ModelSerializer):
     my_balance = serializers.SerializerMethodField()
     is_owner = serializers.SerializerMethodField()
     pending_invitations = serializers.SerializerMethodField()
+    invitations_created = serializers.SerializerMethodField()
+    unmatched_emails = serializers.SerializerMethodField()
     my_name = serializers.CharField(max_length=100, write_only=True, required=False, allow_blank=True)
     new_members = NewMemberSerializer(many=True, write_only=True, required=False)
 
@@ -93,9 +97,16 @@ class SplitGroupSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'name', 'description', 'currency', 'created_at', 'updated_at',
             'members', 'my_balance', 'is_owner', 'pending_invitations',
+            'invitations_created', 'unmatched_emails',
             'my_name', 'new_members',
         ]
         read_only_fields = ['id', 'created_at', 'updated_at', 'members', 'my_balance']
+
+    def get_invitations_created(self, obj):
+        return getattr(self, '_invitations_created', [])
+
+    def get_unmatched_emails(self, obj):
+        return getattr(self, '_unmatched_emails', [])
 
     def get_members(self, obj):
         ctx = {**self.context, 'group': obj}
@@ -175,9 +186,24 @@ class SplitGroupSerializer(serializers.ModelSerializer):
         created_members = GroupMember.objects.bulk_create(members)
         # Si el correo de un miembro añadido pertenece a una cuenta de Payrole,
         # se le envía una invitación pendiente (y su notificación) al instante.
+        self._invitations_created = []
+        self._unmatched_emails = []
         for member in created_members:
-            if not member.is_self:
-                invite_member_account(group, user, member)
+            if member.is_self:
+                continue
+            email = (member.email or '').strip()
+            if not email:
+                continue
+            target = User.objects.filter(email__iexact=email).first()
+            if target is None:
+                self._unmatched_emails.append(email)
+                continue
+            invitation = invite_member_account(group, user, member)
+            if invitation is not None:
+                self._invitations_created.append({
+                    'email': invitation.invited_user.email,
+                    'name': member.name,
+                })
         return group
 
     def update(self, instance, validated_data):

@@ -112,9 +112,25 @@ function GroupForm({ group, onSaved, onClose }) {
     }
     setSaving(true);
     try {
-      if (editing) await api.patch(`/splits/groups/${group.id}/`, payload);
-      else await api.post('/splits/groups/', payload);
-      notify(editing ? 'Grupo actualizado' : 'Grupo creado', 'success');
+      if (editing) {
+        await api.patch(`/splits/groups/${group.id}/`, payload);
+        notify('Grupo actualizado', 'success');
+      } else {
+        const res = await api.post('/splits/groups/', payload);
+        const invited = res.data?.invitations_created || [];
+        const unmatched = res.data?.unmatched_emails || [];
+        if (invited.length) {
+          notify(`Grupo creado · invitación enviada a ${invited.map((i) => i.email).join(', ')}`, 'success');
+        } else if (!unmatched.length) {
+          notify('Grupo creado', 'success');
+        }
+        if (unmatched.length) {
+          notify(
+            `No hay cuenta de Payrole para: ${unmatched.join(', ')}. Quedaron añadidos como miembros sin cuenta.`,
+            'danger'
+          );
+        }
+      }
       onSaved();
     } catch (err) {
       setError(errorMessage(err));
@@ -935,8 +951,14 @@ function SplitGroupDetail({ groupId }) {
   };
 
   const addMember = async (data) => {
-    await api.post(`/splits/groups/${groupId}/members/`, data);
-    notify('Miembro añadido', 'success');
+    const res = await api.post(`/splits/groups/${groupId}/members/`, data);
+    if (res.data?.invitation_sent) {
+      notify(`Miembro añadido · invitación enviada a ${res.data.invited_email}`, 'success');
+    } else if (res.data?.invitation_unmatched) {
+      notify('Miembro añadido, pero no hay ninguna cuenta de Payrole con ese correo.', 'danger');
+    } else {
+      notify('Miembro añadido', 'success');
+    }
     load();
   };
 

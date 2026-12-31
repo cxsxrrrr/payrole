@@ -160,6 +160,51 @@ class PaymentFlowTests(APITestCase):
         self.assertEqual(foreign_res.status_code, 400)
         self.assertIn('account', foreign_res.data)
 
+    def test_me_sync_updates_placeholder_email_from_clerk(self):
+        user = User.objects.create_user(
+            username='clerk-abc', email='clerk-abc@clerk.payrole.local', password='S3gura#123'
+        )
+        user.clerk_id = 'user_clerk_abc'
+        user.save(update_fields=['clerk_id'])
+        client = self.client_class()
+        client.force_authenticate(user=user)
+        res = client.post('/api/accounts/users/me_sync/', {
+            'email': 'real@test.com', 'first_name': 'Ana', 'last_name': 'Pérez',
+        }, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertFalse(res.data['merged'])
+        user.refresh_from_db()
+        self.assertEqual(user.email, 'real@test.com')
+        self.assertEqual(user.first_name, 'Ana')
+        self.assertEqual(user.last_name, 'Pérez')
+
+    def test_me_sync_adopts_legacy_account_with_same_email(self):
+        legacy = User.objects.create_user(
+            username='legacy', email='legacy@test.com', password='S3gura#123'
+        )
+        legacy.accounts.create(name='Banco', account_type='bank', currency='USD', balance=10)
+        placeholder = User.objects.create_user(
+            username='clerk-xyz', email='clerk-xyz@clerk.payrole.local', password='S3gura#123'
+        )
+        placeholder.clerk_id = 'user_clerk_xyz'
+        placeholder.save(update_fields=['clerk_id'])
+        client = self.client_class()
+        client.force_authenticate(user=placeholder)
+        res = client.post('/api/accounts/users/me_sync/', {'email': 'legacy@test.com'}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertTrue(res.data['merged'])
+        self.assertEqual(res.data['user']['id'], legacy.id)
+        legacy.refresh_from_db()
+        placeholder.refresh_from_db()
+        self.assertEqual(legacy.clerk_id, 'user_clerk_xyz')
+        self.assertIsNone(placeholder.clerk_id)
+        # Una segunda llamada ya no vuelve a fusionar
+        client2 = self.client_class()
+        client2.force_authenticate(user=legacy)
+        res2 = client2.post('/api/accounts/users/me_sync/', {'email': 'legacy@test.com'}, format='json')
+        self.assertEqual(res2.status_code, 200)
+        self.assertFalse(res2.data['merged'])
+
     def test_account_payment_fields_validation_and_unique_default(self):
         second = self.client.post(reverse('account-list'), {
             'name': 'Visa', 'account_type': 'card', 'currency': 'USD', 'balance': '0',

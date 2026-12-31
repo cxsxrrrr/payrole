@@ -1,7 +1,7 @@
 import { Link, useLocation, useNavigate, Outlet } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { useClerk, useUser } from '@clerk/react';
-import { clearApiCache } from '../api/axios';
+import api, { clearApiCache } from '../api/axios';
 import { prefetchAllPages, prefetchPage } from '../routes';
 import ThemeToggle from './ThemeToggle';
 import NotificationsButton from './NotificationsButton';
@@ -174,6 +174,24 @@ export default function Layout() {
 
   const email = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || 'Usuario';
   const initial = (user?.firstName || user?.username || email[0] || 'P').trim().charAt(0).toUpperCase();
+
+  // Sincroniza el correo real de Clerk con el usuario local para que las
+  // invitaciones por correo siempre encuentren la cuenta.
+  const syncEmail = email === 'Usuario' ? '' : email;
+  const syncFirstName = user?.firstName || '';
+  const syncLastName = user?.lastName || '';
+  useEffect(() => {
+    if (!syncEmail) return undefined;
+    let cancelled = false;
+    api.post('/accounts/users/me_sync/', {
+      email: syncEmail,
+      first_name: syncFirstName,
+      last_name: syncLastName,
+    }).then((res) => {
+      if (!cancelled && res.data?.merged) window.location.reload();
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [syncEmail, syncFirstName, syncLastName]);
   const handleSignOut = () => {
     clearApiCache();
     signOut();

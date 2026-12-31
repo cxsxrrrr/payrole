@@ -86,11 +86,15 @@ class SplitGroupViewSet(viewsets.ModelViewSet):
             email=(serializer.validated_data.get('email') or '').strip(),
         )
         # Si el correo pertenece a una cuenta de Payrole, se invita al instante.
-        invite_member_account(group, request.user, member)
-        return Response(
-            GroupMemberSerializer(member, context={'request': request, 'group': group}).data,
-            status=status.HTTP_201_CREATED,
-        )
+        invitation = invite_member_account(group, request.user, member)
+        data = GroupMemberSerializer(member, context={'request': request, 'group': group}).data
+        email = (member.email or '').strip()
+        if invitation is not None:
+            data['invitation_sent'] = True
+            data['invited_email'] = invitation.invited_user.email
+        elif email and not User.objects.filter(email__iexact=email).exists():
+            data['invitation_unmatched'] = True
+        return Response(data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['post'], url_path='invite')
     def invite(self, request, pk=None):

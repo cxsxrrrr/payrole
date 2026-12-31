@@ -5,7 +5,7 @@ import { useToast } from '../components/toast-context';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import {
   PiggyBank, Plus, Minus, Pencil, Trash2, History, CalendarDays,
-  Calculator, TrendingUp, Target, CheckCircle2,
+  Calculator, TrendingUp, Target, CheckCircle2, Lock,
 } from 'lucide-react';
 
 const CURRENCIES = ['USD', 'EUR', 'VES', 'USDT'];
@@ -154,13 +154,14 @@ export default function Savings() {
   const notify = useToast();
   const [view, setView] = useState('goals');
   const [goals, setGoals] = useState([]);
+  const [accounts, setAccounts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [goalModal, setGoalModal] = useState(false);
   const [goalForm, setGoalForm] = useState(emptyGoalForm);
   const [goalSaving, setGoalSaving] = useState(false);
   const [goalError, setGoalError] = useState('');
   const [move, setMove] = useState(null);
-  const [moveForm, setMoveForm] = useState({ amount: '', note: '', date: todayIso() });
+  const [moveForm, setMoveForm] = useState({ amount: '', note: '', date: todayIso(), account: '' });
   const [moveSaving, setMoveSaving] = useState(false);
   const [moveError, setMoveError] = useState('');
   const [historyGoal, setHistoryGoal] = useState(null);
@@ -180,9 +181,18 @@ export default function Savings() {
     [notify]
   );
 
+  const loadAccounts = useCallback(
+    (force = false) =>
+      getAllCached('/accounts/accounts/', {}, { ttl: 60000, force })
+        .then((list) => setAccounts(list))
+        .catch(() => {}),
+    []
+  );
+
   useEffect(() => {
     loadGoals();
-  }, [loadGoals]);
+    loadAccounts();
+  }, [loadGoals, loadAccounts]);
 
   useAutoRefresh(() => {
     loadGoals(true);
@@ -285,6 +295,7 @@ export default function Savings() {
       await api.delete(`/savings/goals/${g.id}/`);
       notify('Meta eliminada', 'success');
       loadGoals(true);
+      loadAccounts(true);
     } catch (err) {
       notify(errorMessage(err), 'danger');
     }
@@ -303,9 +314,21 @@ export default function Savings() {
     }
   };
 
+  const matchingAccounts = (currency) =>
+    accounts.filter((a) => a.currency === currency && a.is_active !== false);
+
   const openMove = (g, mode) => {
+    const candidates = matchingAccounts(g.currency);
+    const defaultAccount = mode === 'deposit'
+      ? (candidates.find((a) => a.is_default) || candidates[0])
+      : null;
     setMove({ goal: g, mode });
-    setMoveForm({ amount: '', note: '', date: todayIso() });
+    setMoveForm({
+      amount: '',
+      note: '',
+      date: todayIso(),
+      account: defaultAccount ? String(defaultAccount.id) : '',
+    });
     setMoveError('');
   };
 
@@ -322,6 +345,7 @@ export default function Savings() {
       const signed = move.mode === 'withdraw' ? -Math.abs(amount) : Math.abs(amount);
       await api.post('/savings/entries/', {
         goal: move.goal.id,
+        account: moveForm.account ? Number(moveForm.account) : null,
         amount: signed.toFixed(2),
         note: (moveForm.note || '').trim(),
         date: moveForm.date || todayIso(),
@@ -329,6 +353,7 @@ export default function Savings() {
       notify(move.mode === 'withdraw' ? 'Retiro registrado' : 'Abono registrado', 'success');
       setMove(null);
       loadGoals(true);
+      loadAccounts(true);
     } catch (err) {
       setMoveError(errorMessage(err));
     } finally {
@@ -370,6 +395,7 @@ export default function Savings() {
       notify('Movimiento eliminado', 'success');
       if (historyGoal) reloadHistory(historyGoal.id);
       loadGoals(true);
+      loadAccounts(true);
     } catch (err) {
       notify(errorMessage(err), 'danger');
     }
@@ -418,13 +444,15 @@ export default function Savings() {
 
   const goalName = move?.goal?.name || '';
   const moveGoal = move?.goal;
+  const moveAccounts = moveGoal ? matchingAccounts(moveGoal.currency) : [];
+  const selectedMoveAccount = moveAccounts.find((a) => String(a.id) === String(moveForm.account)) || null;
 
   return (
     <div className="app-page animate-fade-up savings-page">
       <header className="app-page-head">
         <div>
           <h1>Ahorros</h1>
-          <p className="app-sub">Metas para lo que quieres comprar o pagar y simulador de cuenta con interés</p>
+          <p className="app-sub">Metas para lo que quieres comprar o pagar y simulador de cuenta con interés. Lo abonado desde una cuenta queda bloqueado como ahorro.</p>
         </div>
         <div className="app-actions">
           <Button variant="primary" onClick={openCreateGoal}>
@@ -863,6 +891,48 @@ export default function Savings() {
                 required
               />
             </Field>
+            <Field
+              label={move?.mode === 'withdraw' ? 'Cuenta destino' : 'Cuenta de origen'}
+              hint={move?.mode === 'withdraw'
+                ? 'Opcional: si eliges una cuenta, el retiro se abona en ella.'
+                : 'El monto se descuenta de la cuenta y queda bloqueado como ahorro.'}
+              className="app-field--full"
+            >
+              <Select
+                value={moveForm.account}
+                onChange={(e) => setMoveForm({ ...moveForm, account: e.target.value })}
+              >
+                <option value="">
+                  {move?.mode === 'withdraw' ? 'Sin cuenta (solo reducir la meta)' : 'Sin cuenta (solo registrar la meta)'}
+                </option>
+                {moveAccounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} · {a.currency} {fmt(a.balance)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {selectedMoveAccount && (
+              <p className="savings-move-note">
+                <Lock size={14} aria-hidden="true" />
+                {move?.mode === 'withdraw' ? (
+                  <span>
+                    Se abonarán <b>{moveGoal.currency} {fmt(moveForm.amount || 0)}</b> en <b>{selectedMoveAccount.name}</b>.
+                  </span>
+                ) : (
+                  <span>
+                    Disponible en <b>{selectedMoveAccount.name}</b>: {selectedMoveAccount.currency} {fmt(selectedMoveAccount.balance)}.
+                    Este dinero dejará de estar disponible para gastos y aparecerá como ahorro bloqueado en el dashboard.
+                  </span>
+                )}
+              </p>
+            )}
+            {moveAccounts.length === 0 && (
+              <p className="savings-move-note">
+                <Lock size={14} aria-hidden="true" />
+                <span>No tienes cuentas activas en {moveGoal.currency}; puedes registrar el movimiento solo para la meta.</span>
+              </p>
+            )}
             <Field label="Fecha" className="app-field--full">
               <Input
                 type="date"
@@ -909,7 +979,9 @@ export default function Savings() {
                       {positive ? '+' : '−'}{entry.currency} {fmt(Math.abs(Number(entry.amount)))}
                     </b>
                     <small>
-                      {formatGoalDate(entry.date)}{entry.note ? ` · ${entry.note}` : ''}
+                      {formatGoalDate(entry.date)}
+                      {entry.account_name ? ` · ${entry.account_name}` : ''}
+                      {entry.note ? ` · ${entry.note}` : ''}
                     </small>
                   </div>
                   <button

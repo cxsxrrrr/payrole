@@ -3,7 +3,7 @@ from datetime import date
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from accounts.models import User
+from accounts.models import Account, User
 from .models import SavingsEntry, SavingsGoal, SavingsSettings
 from .services import simulate_savings
 
@@ -120,6 +120,113 @@ class SavingsGoalApiTests(TestCase):
         deleted = self.client.delete(f"/api/savings/goals/{goal['id']}/")
         self.assertEqual(deleted.status_code, 204)
         self.assertFalse(SavingsGoal.objects.filter(pk=goal['id']).exists())
+
+
+class SavingsAccountIntegrationTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='ana', email='ana@example.com', password='x')
+        self.other = User.objects.create_user(username='luis', email='luis@example.com', password='x')
+        self.bank = Account.objects.create(
+            user=self.user, name='Banco USD', account_type='bank', currency='USD', balance='1000.00',
+        )
+        self.ves_account = Account.objects.create(
+            user=self.user, name='Banco VES', account_type='bank', currency='VES', balance='0.00',
+        )
+        self.other_account = Account.objects.create(
+            user=self.other, name='Ajeno', account_type='bank', currency='USD', balance='900.00',
+        )
+        self.goal = SavingsGoal.objects.create(
+            user=self.user, name='PC nueva', target_amount='1500.00', currency='USD',
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def _deposit(self, amount, account=None, goal=None):
+        payload = {
+            'goal': (goal or self.goal).id,
+            'amount': amount,
+            'date': '2026-12-31',
+        }
+        if account is not None:
+            payload['account'] = account.id
+        return self.client.post('/api/savings/entries/', payload, format='json')
+
+    def test_deposit_from_account_deducts_balance_and_locks_savings(self):
+        res = self._deposit('400.00', self.bank)
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data['account_name'], 'Banco USD')
+        self.bank.refresh_from_db()
+        self.assertEqual(self.bank.balance, 600)
+
+        goal = self.client.get(f'/api/savings/goals/{self.goal.id}/').data
+        self.assertEqual(goal['saved_amount'], 400.0)
+
+        dash = self.client.get('/api/dashboard/summary/', format='json').data
+        self.assertEqual(dash['savings_total'], 400.0)
+        self.assertEqual(dash['savings_by_currency']['USD'], 400.0)
+        self.assertEqual(dash['balances_by_currency']['USD']['savings'], 400.0)
+        # Balance total = 600 disponible + 400 ahorrados (no se pierde dinero)
+        self.assertEqual(dash['total_balance'], 1000.0)
+        usd = dash['balances_by_currency']['USD']
+        self.assertEqual(usd['balance'], 1000.0)
+        # Mover dinero a ahorro no cuenta como egreso en las gráficas de flujo
+        self.assertEqual(dash['total_expense'], 0.0)
+        self.assertEqual(dash['total_income'], 0.0)
+        self.assertTrue(all(row['expense'] == 0 for row in dash['monthly_flow']))
+
+    def test_deposit_rejects_insufficient_balance_and_wrong_accounts(self):
+        res = self._deposit('2000.00', self.bank)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('account', res.data)
+        self.bank.refresh_from_db()
+        self.assertEqual(self.bank.balance, 1000)
+        self.assertEqual(SavingsEntry.objects.count(), 0)
+
+        wrong_currency = self._deposit('100.00', self.ves_account)
+        self.assertEqual(wrong_currency.status_code, 400)
+        self.assertIn('account', wrong_currency.data)
+
+        other_user = self._deposit('100.00', self.other_account)
+        self.assertEqual(other_user.status_code, 400)
+        self.other_account.refresh_from_db()
+        self.assertEqual(self.other_account.balance, 900)
+
+    def test_withdraw_to_account_and_delete_entry_and_goal_reverse_balances(self):
+        self.assertEqual(self._deposit('300.00', self.bank).status_code, 201)
+        self.bank.refresh_from_db()
+        self.assertEqual(self.bank.balance, 700)
+
+        withdraw = self._deposit('-100.00', self.bank)
+        self.assertEqual(withdraw.status_code, 201, withdraw.data)
+        self.bank.refresh_from_db()
+        self.assertEqual(self.bank.balance, 800)
+        entry_id = withdraw.data['id']
+
+        # Eliminar el retiro vuelve a bloquear ese dinero en la meta
+        deleted = self.client.delete(f'/api/savings/entries/{entry_id}/')
+        self.assertEqual(deleted.status_code, 204)
+        self.bank.refresh_from_db()
+        self.assertEqual(self.bank.balance, 700)
+        goal = self.client.get(f'/api/savings/goals/{self.goal.id}/').data
+        self.assertEqual(goal['saved_amount'], 300.0)
+
+        # Eliminar la meta devuelve los abonos a la cuenta de origen
+        deleted_goal = self.client.delete(f'/api/savings/goals/{self.goal.id}/')
+        self.assertEqual(deleted_goal.status_code, 204)
+        self.bank.refresh_from_db()
+        self.assertEqual(self.bank.balance, 1000)
+        dash = self.client.get('/api/dashboard/summary/', format='json').data
+        self.assertEqual(dash['savings_total'], 0.0)
+        self.assertEqual(dash['total_balance'], 1000.0)
+
+    def test_delete_deposit_entry_returns_money_to_account(self):
+        res = self._deposit('250.00', self.bank)
+        self.assertEqual(res.status_code, 201, res.data)
+        self.bank.refresh_from_db()
+        self.assertEqual(self.bank.balance, 750)
+        self.client.delete(f"/api/savings/entries/{res.data['id']}/")
+        self.bank.refresh_from_db()
+        self.assertEqual(self.bank.balance, 1000)
 
 
 class SavingsSimulatorApiTests(TestCase):

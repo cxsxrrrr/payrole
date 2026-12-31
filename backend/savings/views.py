@@ -1,14 +1,16 @@
 from decimal import Decimal
 
+from django.db import transaction
 from django.db.models import Count, DecimalField, Sum, Value
 from django.db.models.functions import Coalesce
 from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework import mixins, status, viewsets
+from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import api_view
 from rest_framework.filters import OrderingFilter, SearchFilter
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from accounts.models import Account
 from .models import SavingsEntry, SavingsGoal, SavingsSettings
 from .serializers import (
     SavingsEntrySerializer,
@@ -41,6 +43,29 @@ class SavingsGoalViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
 
+    def perform_destroy(self, instance):
+        """Al eliminar una meta se devuelve a cada cuenta el neto de sus abonos."""
+        with transaction.atomic():
+            totals_by_account = {}
+            for entry in SavingsEntry.objects.filter(goal=instance).only('account_id', 'amount'):
+                if entry.account_id:
+                    totals_by_account[entry.account_id] = (
+                        totals_by_account.get(entry.account_id, Decimal('0')) + entry.amount
+                    )
+            for account_id, delta in totals_by_account.items():
+                account = Account.objects.select_for_update().get(pk=account_id)
+                new_balance = account.balance + delta
+                if new_balance < 0:
+                    raise serializers.ValidationError({
+                        'detail': (
+                            f'No hay saldo suficiente en {account.name} para revertir '
+                            'los retiros de esta meta.'
+                        ),
+                    })
+                account.balance = new_balance
+                account.save(update_fields=['balance'])
+            instance.delete()
+
 
 class SavingsEntryViewSet(
     mixins.ListModelMixin,
@@ -55,7 +80,7 @@ class SavingsEntryViewSet(
     def get_queryset(self):
         queryset = (
             SavingsEntry.objects.filter(goal__user=self.request.user)
-            .select_related('goal')
+            .select_related('goal', 'account')
             .order_by('-date', '-id')
         )
         goal_id = self.request.query_params.get('goal')
@@ -64,14 +89,28 @@ class SavingsEntryViewSet(
         return queryset
 
     def perform_destroy(self, instance):
-        goal = instance.goal
-        instance.delete()
-        saved = goal.entries.aggregate(total=Sum('amount'))['total'] or Decimal('0')
-        reached = Decimal(saved) >= Decimal(goal.target_amount)
-        desired = 'completed' if reached else 'active'
-        if goal.status != desired:
-            goal.status = desired
-            goal.save(update_fields=['status', 'updated_at'])
+        """Elimina el movimiento y revierte su efecto en la cuenta asociada."""
+        with transaction.atomic():
+            entry = SavingsEntry.objects.select_related('goal').get(pk=instance.pk)
+            goal = SavingsGoal.objects.select_for_update().get(pk=entry.goal_id)
+            if entry.account_id:
+                account = Account.objects.select_for_update().get(pk=entry.account_id)
+                new_balance = account.balance + entry.amount
+                if new_balance < 0:
+                    raise serializers.ValidationError({
+                        'account': (
+                            f'No hay saldo suficiente en {account.name} para revertir este retiro.'
+                        ),
+                    })
+                account.balance = new_balance
+                account.save(update_fields=['balance'])
+            entry.delete()
+            saved = goal.entries.aggregate(total=Sum('amount'))['total'] or Decimal('0')
+            reached = Decimal(saved) >= Decimal(goal.target_amount)
+            desired = 'completed' if reached else 'active'
+            if goal.status != desired:
+                goal.status = desired
+                goal.save(update_fields=['status', 'updated_at'])
 
 
 def _get_settings(user):

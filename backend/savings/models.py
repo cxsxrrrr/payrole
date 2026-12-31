@@ -40,6 +40,11 @@ class SavingsGoal(models.Model):
 
 class SavingsEntry(models.Model):
     goal = models.ForeignKey(SavingsGoal, on_delete=models.CASCADE, related_name='entries')
+    account = models.ForeignKey(
+        'accounts.Account', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='savings_entries',
+        help_text='Cuenta de origen/destino del dinero (opcional).',
+    )
     amount = models.DecimalField(max_digits=18, decimal_places=2)
     note = models.CharField(max_length=200, blank=True)
     date = models.DateField(default=timezone.localdate)

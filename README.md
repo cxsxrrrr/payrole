@@ -147,6 +147,12 @@ Módulo `/savings` (API `/api/savings/`):
   fecha meta opcional, icono y prioridad. Cada meta acumula abonos y retiros
   (`/api/savings/entries/`); al alcanzar el monto objetivo se marca como cumplida
   automáticamente. Permite historial de movimientos y eliminar movimientos.
+- **Abonos desde cuentas (dinero bloqueado)**: al abonar se puede elegir una cuenta
+  de origen (misma moneda); el monto se descuenta de su saldo disponible y queda
+  bloqueado como ahorro. El dashboard lo muestra en `savings_total` y en
+  `balances_by_currency[moneda].savings`, incluido en `total_balance`, sin contarlo
+  como egreso en el flujo. Al retirar con cuenta destino se devuelve el dinero; al
+  eliminar un movimiento o la meta se revierte el efecto en la cuenta.
 - **Simulador** (`/api/savings/settings/`, `/api/savings/simulate/`): guarda la
   configuración por usuario (interés anual %, capital inicial, abono mensual, plazo
   en meses y moneda) y devuelve saldo final, total aportado, interés ganado y la

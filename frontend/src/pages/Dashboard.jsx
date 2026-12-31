@@ -10,7 +10,7 @@ import useReducedMotion from '../hooks/useReducedMotion';
 import useMediaQuery from '../hooks/useMediaQuery';
 import {
   ArrowUpRight, ArrowDownRight, Landmark, BellRing, Clock3, Wallet2, RefreshCw, ArrowRight,
-  Plus, Repeat, CalendarDays, Bell, HandCoins,
+  Plus, Repeat, CalendarDays, Bell, HandCoins, PiggyBank,
 } from 'lucide-react';
 
 function fmtRate(value) {
@@ -134,6 +134,7 @@ export default function Dashboard() {
   const upcoming = summary?.upcoming || [];
   const recent = summary?.recent_transactions || [];
   const totalBalance = Number(summary?.total_balance) || 0;
+  const savingsTotal = Number(summary?.savings_total) || 0;
   const totalIncome = Number(summary?.total_income) || 0;
   const totalExpense = Number(summary?.total_expense) || 0;
   const netFlow = Number(summary?.net_flow) || 0;
@@ -161,7 +162,7 @@ export default function Dashboard() {
   const heroNumber = heroMode === 'total' ? totalBalance : netFlow;
   const heroFormat = heroMode === 'total' ? fmtUsd : (v) => fmtUsd(v, true);
   const heroSub = heroMode === 'total'
-    ? `${accountsCount} cuenta${accountsCount === 1 ? '' : 's'} · convertido a USD con tasas de hoy`
+    ? `${accountsCount} cuenta${accountsCount === 1 ? '' : 's'} · convertido a USD con tasas de hoy${savingsTotal > 0 ? ` · ${fmtUsd(savingsTotal)} en ahorros bloqueados` : ''}`
     : `${netFlow >= 0 ? 'Positivo' : 'Negativo'} · ingresos − egresos históricos`;
 
   const upcomingRows = (limit) =>
@@ -223,8 +224,11 @@ export default function Dashboard() {
                 <AnimatedNumber value={info.balance} format={fmtRate} />
               </span>
             </div>
-            {(info.pending_in > 0 || info.pending_out > 0) && (
+            {(info.pending_in > 0 || info.pending_out > 0 || Number(info.savings) > 0) && (
               <div className="pending-row">
+                {Number(info.savings) > 0 && (
+                  <Badge tone="emerald">Ahorros: {fmtRate(info.savings)}</Badge>
+                )}
                 {info.pending_in > 0 && <Badge tone="amber">+{fmtRate(info.pending_in)} pendiente</Badge>}
                 {info.pending_out > 0 && <Badge tone="rose">−{fmtRate(info.pending_out)} pendiente</Badge>}
               </div>
@@ -267,6 +271,7 @@ export default function Dashboard() {
             <span className="lb-amount" data-private><AnimatedNumber value={totalBalance} format={fmtUsd} /></span>
             <small className="app-slide-note">
               {dateLabel} · {accountsCount} cuenta{accountsCount === 1 ? '' : 's'}
+              {savingsTotal > 0 ? ` · ${fmtUsd(savingsTotal)} ahorros` : ''}
             </small>
           </div>
           <div>
@@ -343,6 +348,11 @@ export default function Dashboard() {
             <HandCoins size={26} aria-hidden="true" />
             <b>Compartidos</b>
             <small>Gastos con amigos.</small>
+          </Link>
+          <Link to="/savings" className="lb-tile">
+            <PiggyBank size={26} aria-hidden="true" />
+            <b>Ahorros</b>
+            <small>Metas y simulador.</small>
           </Link>
         </div>
 

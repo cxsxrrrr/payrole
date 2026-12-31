@@ -2126,3 +2126,19 @@ a.lb-btn, a.lb-act, a.lb-quick, a.lb-action, a.lb-tile, .lb-link, .app-mobile-br
   .savings-sim__results .stat-grid { grid-template-columns: minmax(0, 1fr); }
   .savings-table th, .savings-table td { padding: 7px 8px; font-size: .78rem; }
 }
+
+.savings-move-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 9px 11px;
+  border: 1.5px solid var(--lb-edge);
+  border-radius: 11px;
+  background: var(--lb-sheet);
+  font-size: .78rem;
+  line-height: 1.45;
+  color: var(--lb-muted);
+}
+.savings-move-note svg { flex: none; margin-top: 2px; color: var(--lb-ink); }
+.savings-move-note b { color: var(--lb-ink); font-weight: 600; }

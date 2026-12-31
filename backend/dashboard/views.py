@@ -13,6 +13,7 @@ from accounts.models import Account
 from exchanges.services import capture_today_if_missing, reference_rates
 from payments.models import Payment
 from reminders.models import Reminder
+from savings.models import SavingsEntry
 from services.models import Service
 from transactions.models import Transaction
 from transactions.services import pending_totals_by_account
@@ -152,7 +153,10 @@ class DashboardSummaryView(APIView):
         pending_by_account = pending_totals_by_account(user)
 
         balances_by_currency = defaultdict(
-            lambda: {'balance': 0.0, 'count': 0, 'pending_in': 0.0, 'pending_out': 0.0}
+            lambda: {
+                'balance': 0.0, 'savings': 0.0, 'count': 0,
+                'pending_in': 0.0, 'pending_out': 0.0,
+            }
         )
         total_balance = 0.0
         for account in accounts:
@@ -164,6 +168,29 @@ class DashboardSummaryView(APIView):
             if pending:
                 block['pending_in'] += float(pending['pending_in'])
                 block['pending_out'] += float(pending['pending_out'])
+
+        # Ahorros bloqueados: el dinero apartado en metas sigue siendo parte del
+        # patrimonio (se muestra en el dashboard) pero ya no está en las cuentas
+        # disponibles para gastar.
+        savings_by_currency = {}
+        savings_total = 0.0
+        savings_rows = (
+            SavingsEntry.objects.filter(goal__user=user)
+            .values('goal__currency')
+            .annotate(total=Sum('amount'))
+        )
+        for row in savings_rows:
+            amount = float(row['total'] or 0)
+            if amount <= 0:
+                continue
+            currency = (row['goal__currency'] or 'USD').upper()
+            savings_by_currency[currency] = savings_by_currency.get(currency, 0.0) + amount
+            savings_total += _to_usd(amount, currency, rates)
+        for currency, amount in savings_by_currency.items():
+            block = balances_by_currency[currency]
+            block['savings'] += amount
+            block['balance'] += amount
+        total_balance += savings_total
 
         # Totales históricos: una sola consulta agrupada por tipo y moneda.
         income = 0.0
@@ -245,6 +272,10 @@ class DashboardSummaryView(APIView):
         return Response({
             'generated_at': timezone.now().isoformat(),
             'total_balance': round(total_balance, 2),
+            'savings_total': round(savings_total, 2),
+            'savings_by_currency': {
+                currency: round(amount, 4) for currency, amount in savings_by_currency.items()
+            },
             'total_income': round(income, 2),
             'total_expense': round(expense, 2),
             'net_flow': round(net_flow, 2),
@@ -254,6 +285,7 @@ class DashboardSummaryView(APIView):
             'balances_by_currency': {
                 currency: {
                     'balance': round(block['balance'], 4),
+                    'savings': round(block['savings'], 4),
                     'count': block['count'],
                     'pending_in': round(block['pending_in'], 4),
                     'pending_out': round(block['pending_out'], 4),

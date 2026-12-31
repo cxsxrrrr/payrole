@@ -211,7 +211,7 @@ function SplitGroups() {
       const reqId = ++reqRef.current;
       return Promise.all([
         getCached('/splits/groups/', { params: { page: p } }, { ttl: 15000, force }),
-        getCached('/splits/summary/', {}, { ttl: 15000, force }),
+        getCached('/splits/groups/summary/', {}, { ttl: 15000, force }),
       ])
         .then(([groupsRes, summaryRes]) => {
           if (reqId !== reqRef.current) return;

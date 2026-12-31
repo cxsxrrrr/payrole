@@ -248,6 +248,10 @@ class SplitApiTests(APITestCase):
 
         res = self.client.get(reverse('split-group-summary'), format='json')
         self.assertEqual(res.status_code, 200)
+        # Alias de compatibilidad para frontends antiguos (/api/splits/summary/)
+        alias = self.client.get(reverse('split-summary-alias'), format='json')
+        self.assertEqual(alias.status_code, 200)
+        self.assertEqual(alias.data, res.data)
         self.assertEqual(res.data['groups_count'], 2)
         self.assertEqual(len(res.data['totals_by_currency']), 1)
         usd = res.data['totals_by_currency'][0]

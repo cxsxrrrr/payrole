@@ -14,5 +14,12 @@ router.register(r'invitations', SplitInvitationViewSet, basename='split-invitati
 router.register(r'notifications', NotificationViewSet, basename='notification')
 
 urlpatterns = [
+    # Alias de compatibilidad: el resumen canónico vive en /groups/summary/,
+    # pero versiones anteriores del frontend llamaban a /splits/summary/.
+    path(
+        'summary/',
+        SplitGroupViewSet.as_view({'get': 'summary'}),
+        name='split-summary-alias',
+    ),
     path('', include(router.urls)),
 ]

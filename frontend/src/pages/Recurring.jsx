@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api, { errorMessage, getAllCached } from '../api/axios';
 import { Badge, Button, EmptyState, Field, Input, Modal, PageLoader, Select } from '../components/ui';
 import { useToast } from '../components/toast-context';
@@ -55,6 +56,7 @@ function relativeNext(value) {
 
 export default function Recurring() {
   const notify = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [list, setList] = useState([]);
   const [accounts, setAccounts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -143,6 +145,16 @@ export default function Recurring() {
     setError('');
     setModal(true);
   };
+
+  // Acceso directo desde Transacciones/Dashboard: /recurring?nuevo=1
+  useEffect(() => {
+    if (searchParams.get('nuevo') !== '1' || loading) return;
+    openCreate();
+    const next = new URLSearchParams(searchParams);
+    next.delete('nuevo');
+    setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, loading, activeAccounts, setSearchParams]);
 
   const openEdit = (r) => {
     setForm({
@@ -258,7 +270,7 @@ export default function Recurring() {
         </div>
         <div className="app-actions">
           <Button variant="primary" onClick={openCreate}>
-            <Plus size={16} aria-hidden="true" /> Nuevo recurrente
+            <Plus size={16} aria-hidden="true" /> Nuevo ingreso recurrente
           </Button>
         </div>
       </header>
@@ -325,7 +337,7 @@ export default function Recurring() {
             text="Configura tu nómina, alquiler o cualquier ingreso fijo. Se sumará a la cuenta en cada fecha automáticamente."
             action={(
               <Button variant="primary" onClick={openCreate}>
-                <Plus size={16} aria-hidden="true" /> Nuevo recurrente
+                <Plus size={16} aria-hidden="true" /> Nuevo ingreso recurrente
               </Button>
             )}
           />

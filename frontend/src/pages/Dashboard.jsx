@@ -333,11 +333,21 @@ export default function Dashboard() {
             <b>Servicios</b>
             <small>Luz, agua e internet.</small>
           </Link>
+          <Link to="/recurring?nuevo=1" className="lb-tile">
+            <CalendarClock size={26} aria-hidden="true" />
+            <b>Ingreso recurrente</b>
+            <small>Nómina y pagos fijos.</small>
+          </Link>
           <Link to="/reminders" className="lb-tile">
             <Bell size={26} aria-hidden="true" />
             <b>Recordatorios</b>
             <small>Lo que vence pronto.</small>
             {remindersCount > 0 && <span className="lb-badge">{remindersCount}</span>}
+          </Link>
+          <Link to="/savings" className="lb-tile">
+            <PiggyBank size={26} aria-hidden="true" />
+            <b>Ahorros</b>
+            <small>Metas y simulador.</small>
           </Link>
           <Link to="/exchanges" className="lb-tile">
             <Repeat size={26} aria-hidden="true" />
@@ -348,16 +358,6 @@ export default function Dashboard() {
             <HandCoins size={26} aria-hidden="true" />
             <b>Compartidos</b>
             <small>Gastos con amigos.</small>
-          </Link>
-          <Link to="/savings" className="lb-tile">
-            <PiggyBank size={26} aria-hidden="true" />
-            <b>Ahorros</b>
-            <small>Metas y simulador.</small>
-          </Link>
-          <Link to="/recurring" className="lb-tile">
-            <CalendarClock size={26} aria-hidden="true" />
-            <b>Recurrentes</b>
-            <small>Nómina y fijos.</small>
           </Link>
         </div>
 
@@ -564,6 +564,11 @@ export default function Dashboard() {
             <Wallet2 size={22} aria-hidden="true" />
             <span className="lb-quick__title">Servicios</span>
             <span className="lb-label">Luz, agua, internet</span>
+          </Link>
+          <Link to="/recurring" className="lb-quick">
+            <CalendarClock size={22} aria-hidden="true" />
+            <span className="lb-quick__title">Recurrentes</span>
+            <span className="lb-label">Nómina e ingresos fijos</span>
           </Link>
           <Link to="/calendar" className="lb-quick">
             <CalendarDays size={22} aria-hidden="true" />

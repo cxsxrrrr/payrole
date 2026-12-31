@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import api, { errorMessage, getAllCached, getCached, isCanceled } from '../api/axios';
 import { Badge, Button, EmptyState, Field, Input, Modal, PanelLoader, Select, Textarea, Pager, Segmented } from '../components/ui';
 import { useToast } from '../components/toast-context';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import useDebouncedValue from '../hooks/useDebouncedValue';
-import { ArrowRightLeft, Plus, Search, Trash2, Pencil, Coins, Copy } from 'lucide-react';
+import { ArrowRightLeft, Plus, Search, Trash2, Pencil, Coins, Copy, CalendarClock } from 'lucide-react';
 
 function fmtAmount(v) {
   return Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -320,6 +320,17 @@ export default function Transactions() {
           </Button>
         </div>
       </header>
+
+      <Link to="/recurring?nuevo=1" className="lb-panel app-recurring-cta">
+        <span className="tile tile--mint" aria-hidden="true"><CalendarClock size={18} /></span>
+        <span className="app-recurring-cta__text">
+          <b>¿Cobras nómina, alquiler o algo fijo cada mes?</b>
+          <small>Configura un ingreso recurrente y se sumará solo a tu cuenta en cada fecha.</small>
+        </span>
+        <span className="lb-btn lb-btn--sm lb-btn--cobalt app-btn">
+          <span className="lb-btn__label"><Plus size={14} aria-hidden="true" /> Nuevo ingreso recurrente</span>
+        </span>
+      </Link>
 
       <div className="app-toolbar">
         <div className="app-search" aria-busy={isDebouncing}>

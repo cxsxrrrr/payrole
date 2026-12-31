@@ -2206,3 +2206,28 @@ a.lb-btn, a.lb-act, a.lb-quick, a.lb-action, a.lb-tile, .lb-link, .app-mobile-br
   .brand-loader__p { animation: none; }
   .brand-loader__stripe { animation: none; stroke-dashoffset: 0; opacity: 1; }
 }
+
+/* Acceso visible a ingresos recurrentes ------------------------------------ */
+.app-recurring-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  text-decoration: none;
+  color: var(--lb-ink);
+  transition: translate 220ms cubic-bezier(.34, 1.56, .64, 1), box-shadow 180ms ease;
+}
+.app-recurring-cta:hover { translate: -2px -2px; box-shadow: 4px 4px 0 var(--lb-cobalt); }
+.app-recurring-cta__text { display: grid; gap: 2px; flex: 1 1 220px; min-width: 0; }
+.app-recurring-cta__text b { font-size: .94rem; font-weight: 600; }
+.app-recurring-cta__text small { font-size: .8rem; color: var(--lb-muted); line-height: 1.4; }
+.app-recurring-cta > .lb-btn { flex: none; }
+@media (max-width: 699px) {
+  .app-recurring-cta { padding: 12px 14px; gap: 10px; }
+  .app-recurring-cta__text { flex-basis: 180px; }
+  .app-recurring-cta > .lb-btn { width: 100%; }
+}
+@media (min-width: 1100px) {
+  .lb-shell .lb-quicks { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}

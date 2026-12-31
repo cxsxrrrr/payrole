@@ -4,6 +4,7 @@ import { SignIn, SignUp, useUser } from '@clerk/react';
 import PrivateRoute from './components/PrivateRoute';
 import Layout from './components/Layout';
 import ThemeToggle from './components/ThemeToggle';
+import BrandMark from './components/BrandMark';
 import { pageLoaders } from './routes';
 import { Wallet, ArrowUpRight, Bell } from 'lucide-react';
 
@@ -45,7 +46,7 @@ function AuthGate({ children }) {
       <div className="auth__grid">
         <section className="auth__hero" aria-label="Presentación de Payrole">
           <div className="auth-brand">
-            <i aria-hidden="true">P</i>
+            <BrandMark />
             <span>Payrole</span>
           </div>
 
@@ -84,7 +85,7 @@ function AuthGate({ children }) {
         <section className="auth__panel" aria-label="Acceso a tu cuenta">
           <div className="auth__mobile-brand">
             <div className="auth-brand">
-              <i aria-hidden="true">P</i>
+              <BrandMark />
               <span>Payrole</span>
             </div>
           </div>

@@ -272,6 +272,94 @@ export const AreaFlowChart = memo(function AreaFlowChart({
   );
 });
 
+const CATEGORY_COLORS = ['#92fcf8', '#1efc70', '#fcd800', '#fc0001', '#8b5cf6', '#ff8a3d', '#3b82f6', '#ec4899'];
+
+function categoryColor(row, index) {
+  if (row.isOther) return '#8a8a85';
+  const raw = (row.color || '').trim();
+  if (raw && raw.toUpperCase() !== '#3B82F6') return raw;
+  return CATEGORY_COLORS[index % CATEGORY_COLORS.length];
+}
+
+export const CategoryDonutChart = memo(function CategoryDonutChart({
+  data = [],
+  ariaLabel = 'Gastos por categoría del mes actual',
+}) {
+  const { total, rows } = useMemo(() => {
+    const sorted = (data || [])
+      .map((d) => ({ ...d, total: Number(d.total) || 0 }))
+      .filter((d) => d.total > 0)
+      .sort((a, b) => b.total - a.total);
+    const sum = sorted.reduce((acc, d) => acc + d.total, 0);
+    if (!sorted.length || sum <= 0) return { total: 0, rows: [] };
+    const top = sorted.slice(0, 5);
+    const restTotal = sorted.slice(5).reduce((acc, d) => acc + d.total, 0);
+    const other = restTotal > 0.004 ? [{ id: 'otros', name: 'Otros', total: restTotal, isOther: true }] : [];
+    return { total: sum, rows: [...top, ...other] };
+  }, [data]);
+
+  if (!total) {
+    return <p className="cat-chart__empty">Sin gastos este mes.</p>;
+  }
+
+  const radius = 54;
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
+  const segments = rows.map((row, i) => {
+    const fraction = row.total / total;
+    const length = fraction * circumference;
+    const seg = {
+      key: row.id ?? `${row.name}-${i}`,
+      color: categoryColor(row, i),
+      dasharray: `${Math.max(length - 2, 0)} ${Math.max(circumference - length + 2, 0)}`,
+      dashoffset: -offset,
+    };
+    offset += length;
+    return seg;
+  });
+
+  return (
+    <div className="cat-chart">
+      <div
+        className="cat-chart__donut"
+        role="img"
+        aria-label={`${ariaLabel}: total ${fmtMoney.format(total)} USD en ${rows.length} categoría${rows.length === 1 ? '' : 's'}`}
+      >
+        <svg viewBox="0 0 140 140" aria-hidden="true">
+          <circle cx="70" cy="70" r={radius} className="cat-chart__track" />
+          {segments.map((seg) => (
+            <circle
+              key={seg.key}
+              cx="70"
+              cy="70"
+              r={radius}
+              className="cat-chart__seg"
+              stroke={seg.color}
+              strokeDasharray={seg.dasharray}
+              strokeDashoffset={seg.dashoffset}
+              transform="rotate(-90 70 70)"
+            />
+          ))}
+        </svg>
+        <div className="cat-chart__center">
+          <span className="lb-label">Este mes</span>
+          <b className="numeric">${fmtMoney.format(total)}</b>
+        </div>
+      </div>
+      <ul className="cat-chart__legend">
+        {rows.map((row, i) => (
+          <li key={row.id ?? `${row.name}-${i}`}>
+            <i style={{ background: categoryColor(row, i) }} aria-hidden="true" />
+            <span className="cat-chart__name" title={row.name}>{row.name}</span>
+            <b className="numeric">${fmtMoney.format(row.total)}</b>
+            <small className="numeric">{Math.round((row.total / total) * 100)}%</small>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+});
+
 export const RateLinesChart = memo(function RateLinesChart({
   data = [],
   height = 280,

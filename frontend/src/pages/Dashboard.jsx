@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { errorMessage, getCached } from '../api/axios';
-import { AreaFlowChart } from '../components/charts';
+import { AreaFlowChart, CategoryDonutChart } from '../components/charts';
 import { Badge, Button, EmptyState, PageLoader, Segmented } from '../components/ui';
 import { useToast } from '../components/toast-context';
 import useAutoRefresh from '../hooks/useAutoRefresh';
@@ -64,6 +64,7 @@ export default function Dashboard() {
   }, 30000);
 
   const flowData = useMemo(() => summary?.monthly_flow || [], [summary]);
+  const categoryExpenses = useMemo(() => summary?.expenses_by_category || [], [summary]);
 
   const markPaid = async (upcoming) => {
     const key = `${upcoming.kind[0]}${upcoming.id}`;
@@ -328,6 +329,11 @@ export default function Dashboard() {
               ariaLabel="Gráfico de áreas del flujo de dinero de los últimos 6 meses: ingresos en verde menta y gastos en rojo."
             />
           </div>
+        </div>
+
+        <h2>Gastos por categoría</h2>
+        <div className="lb-panel app-dash-category">
+          <CategoryDonutChart data={categoryExpenses} />
         </div>
 
         <div className="lb-sec" style={{ margin: '28px 0 12px' }}>
@@ -607,12 +613,23 @@ export default function Dashboard() {
           </div>
         </section>
 
-        <section className="lb-col-4" aria-labelledby="dash-balances-title">
-          <div className="lb-sec">
-            <h2 id="dash-balances-title">Balances por moneda</h2>
-          </div>
-          <div className="lb-panel">{balancesBlock}</div>
-        </section>
+        <div className="lb-col-4 app-dash-side">
+          <section aria-labelledby="dash-balances-title">
+            <div className="lb-sec">
+              <h2 id="dash-balances-title">Balances por moneda</h2>
+            </div>
+            <div className="lb-panel">{balancesBlock}</div>
+          </section>
+          <section aria-labelledby="dash-category-title">
+            <div className="lb-sec">
+              <h2 id="dash-category-title">Gastos por categoría</h2>
+              <Badge tone="amber">Este mes</Badge>
+            </div>
+            <div className="lb-panel app-dash-category">
+              <CategoryDonutChart data={categoryExpenses} />
+            </div>
+          </section>
+        </div>
       </div>
     </div>
   );

@@ -93,6 +93,9 @@ class QueryEfficiencyTests(APITestCase):
         self.assertEqual(flow[-2]['expense'], 40.0)
         self.assertEqual(res.data['total_income'], 180.0)
         self.assertEqual(res.data['total_expense'], 150.01)  # incluye 10 VES / 970 = 0.0103
+        self.assertEqual(res.data['expenses_by_category'], [
+            {'id': None, 'name': 'Sin categoría', 'color': '', 'total': 100.0},
+        ])
 
         expected_balance = round(
             1000 + 1000 + 1000 / 970 + 1000 + (1000 * 930 / 970), 2
@@ -183,6 +186,60 @@ class QueryEfficiencyTests(APITestCase):
         self.assertEqual(created, 2)
         self.assertEqual(Reminder.objects.filter(service__isnull=False).count(), 2)
         self.assertEqual(process_due_reminders(), 0)
+
+
+class CategoryBreakdownTests(APITestCase):
+    def setUp(self):
+        from accounts.models import Account
+        from transactions.models import Category, Transaction
+        self.user = User.objects.create_user(username='cat', email='cat@test.com', password='S3gura#123')
+        self.client.force_authenticate(user=self.user)
+        today = timezone.localdate()
+        DailyRate.objects.create(
+            user=self.user, date=today,
+            usd_bs=Decimal('800'), eur_bs=Decimal('930'), usdt_bs=Decimal('970'),
+        )
+        usd = Account.objects.create(user=self.user, name='USD', account_type='bank', currency='USD')
+        ves = Account.objects.create(user=self.user, name='VES', account_type='bank', currency='VES')
+        self.comida = Category.objects.create(user=self.user, name='Comida', transaction_type='expense', color='#1efc70')
+        self.servicios = Category.objects.create(user=self.user, name='Servicios', transaction_type='expense', color='#92fcf8')
+        now = timezone.now()
+        prev = now - timedelta(days=40)
+        Transaction.objects.create(
+            user=self.user, account=usd, category=self.comida, transaction_type='expense',
+            amount=Decimal('100'), description='Cena', date=now, status='completed',
+        )
+        Transaction.objects.create(
+            user=self.user, account=ves, category=self.comida, transaction_type='expense',
+            amount=Decimal('970'), description='Merienda', date=now, status='completed',
+        )
+        Transaction.objects.create(
+            user=self.user, account=ves, category=self.servicios, transaction_type='expense',
+            amount=Decimal('9700'), description='Luz', date=now, status='completed',
+        )
+        # No cuentan: ingreso, pendiente, mes anterior, otra categoría de ingreso
+        Transaction.objects.create(
+            user=self.user, account=usd, category=self.comida, transaction_type='income',
+            amount=Decimal('500'), description='Ingreso', date=now, status='completed',
+        )
+        Transaction.objects.create(
+            user=self.user, account=usd, category=self.servicios, transaction_type='expense',
+            amount=Decimal('50'), description='Pendiente', date=now, status='pending',
+        )
+        Transaction.objects.create(
+            user=self.user, account=usd, category=self.servicios, transaction_type='expense',
+            amount=Decimal('200'), description='Viejo', date=prev, status='completed',
+        )
+
+    def test_expenses_by_category_current_month_converted_to_usd(self):
+        res = self.client.get(reverse('dashboard-summary'), format='json')
+        self.assertEqual(res.status_code, 200)
+        items = res.data['expenses_by_category']
+        self.assertEqual([i['name'] for i in items], ['Comida', 'Servicios'])
+        self.assertEqual(items[0]['total'], 101.0)
+        self.assertEqual(items[0]['color'], '#1efc70')
+        self.assertEqual(items[1]['total'], 10.0)
+        self.assertEqual(items[1]['color'], '#92fcf8')
 
 
 class PaginationTests(APITestCase):

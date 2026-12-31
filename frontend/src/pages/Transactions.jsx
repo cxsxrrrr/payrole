@@ -24,6 +24,7 @@ const emptyForm = {
 };
 
 const PAGE_SIZE = 10;
+const CATEGORY_PALETTE = ['#92fcf8', '#1efc70', '#fcd800', '#fc0001', '#8b5cf6', '#ff8a3d'];
 
 export default function Transactions() {
   const notify = useToast();
@@ -46,6 +47,10 @@ export default function Transactions() {
   const [payForm, setPayForm] = useState({ amount: '', notes: '' });
   const [paySaving, setPaySaving] = useState(false);
   const [payError, setPayError] = useState('');
+  const [catCreating, setCatCreating] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [catSaving, setCatSaving] = useState(false);
+  const [catError, setCatError] = useState('');
 
   const forceNextRef = useRef(false);
   const reload = () => setReloadKey((k) => k + 1);
@@ -119,6 +124,9 @@ export default function Transactions() {
   const openCreate = (type = 'expense') => {
     setForm({ ...emptyForm, transaction_type: type, account: accounts[0]?.id || '', date: new Date().toISOString().slice(0, 16) });
     setError('');
+    setCatCreating(false);
+    setCatError('');
+    setNewCategoryName('');
     setModal('create');
   };
 
@@ -134,7 +142,50 @@ export default function Transactions() {
       status: t.status,
     });
     setError('');
+    setCatCreating(false);
+    setCatError('');
+    setNewCategoryName('');
     setModal('form');
+  };
+
+  const visibleCategories = categories.filter(
+    (c) => !c.transaction_type || c.transaction_type === form.transaction_type
+  );
+
+  const changeTransactionType = (transactionType) => {
+    setForm((prev) => {
+      const selected = categories.find((c) => String(c.id) === String(prev.category));
+      const stillValid = selected && (!selected.transaction_type || selected.transaction_type === transactionType);
+      return { ...prev, transaction_type: transactionType, category: stillValid ? prev.category : '' };
+    });
+  };
+
+  const createCategory = async () => {
+    const name = newCategoryName.trim();
+    if (!name) {
+      setCatError('Escribe un nombre para la categoría.');
+      return;
+    }
+    setCatSaving(true);
+    setCatError('');
+    try {
+      const sameTypeCount = categories.filter((c) => c.transaction_type === form.transaction_type).length;
+      const res = await api.post('/transactions/categories/', {
+        name,
+        transaction_type: form.transaction_type,
+        color: CATEGORY_PALETTE[sameTypeCount % CATEGORY_PALETTE.length],
+      });
+      const created = res.data;
+      setCategories((prev) => [...prev, created]);
+      setForm((prev) => ({ ...prev, category: created.id }));
+      setNewCategoryName('');
+      setCatCreating(false);
+      notify(`Categoría «${created.name}» creada`, 'success');
+    } catch (err) {
+      setCatError(errorMessage(err));
+    } finally {
+      setCatSaving(false);
+    }
   };
 
   const save = async () => {
@@ -338,7 +389,7 @@ export default function Transactions() {
             <Field label="Tipo">
               <Select
                 value={form.transaction_type}
-                onChange={(e) => setForm({ ...form, transaction_type: e.target.value })}
+                onChange={(e) => changeTransactionType(e.target.value)}
               >
                 <option value="expense">Gasto</option>
                 <option value="income">Ingreso</option>
@@ -388,12 +439,51 @@ export default function Transactions() {
                 {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}
               </Select>
             </Field>
-            <Field label="Categoría" hint="Opcional">
-              <Select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
-                <option value="">Sin categoría</option>
-                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </Select>
-            </Field>
+            <div className="app-field">
+              <label className="app-field__label" htmlFor="tx-category-select">
+                <span>Categoría</span>
+              </label>
+              <div className="app-cat-row">
+                <Select
+                  id="tx-category-select"
+                  value={form.category}
+                  onChange={(e) => setForm({ ...form, category: e.target.value })}
+                >
+                  <option value="">Sin categoría</option>
+                  {visibleCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </Select>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => { setCatCreating((v) => !v); setCatError(''); }}
+                  aria-label={catCreating ? 'Cerrar nueva categoría' : 'Crear nueva categoría'}
+                  title="Nueva categoría"
+                  aria-expanded={catCreating}
+                >
+                  <Plus size={18} aria-hidden="true" />
+                </button>
+              </div>
+              {catCreating && (
+                <div className="app-cat-new">
+                  <Input
+                    value={newCategoryName}
+                    onChange={(e) => setNewCategoryName(e.target.value)}
+                    placeholder={`Nueva categoría de ${form.transaction_type === 'income' ? 'ingreso' : 'gasto'}`}
+                    aria-label="Nombre de la nueva categoría"
+                    maxLength={100}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        createCategory();
+                      }
+                    }}
+                  />
+                  <Button size="sm" onClick={createCategory} loading={catSaving}>Crear</Button>
+                </div>
+              )}
+              {catError && <span className="form-error" role="alert">{catError}</span>}
+              <span className="app-field__hint">Opcional · pulsa + para crear una categoría</span>
+            </div>
           </div>
           {error && <p className="form-error" role="alert">{error}</p>}
           <div className="app-modal__actions">

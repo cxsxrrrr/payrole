@@ -182,6 +182,7 @@ class DashboardSummaryView(APIView):
         net_flow = income - expense
 
         monthly_flow = self._monthly_flow(user, rates)
+        expenses_by_category = self._expenses_by_category(user, rates)
 
         upcoming_services = list(
             Service.objects.filter(user=user, status='active')
@@ -260,6 +261,7 @@ class DashboardSummaryView(APIView):
                 for currency, block in balances_by_currency.items()
             },
             'monthly_flow': monthly_flow,
+            'expenses_by_category': expenses_by_category,
             'upcoming': upcoming,
             'conversion': {
                 'base': 'USD',
@@ -277,6 +279,41 @@ class DashboardSummaryView(APIView):
                 for t in recent_transactions
             ],
         })
+
+    @staticmethod
+    def _expenses_by_category(user, rates):
+        """Gastos completados del mes actual agrupados por categoría (en USD)."""
+        today = timezone.localdate()
+        tz = timezone.get_current_timezone()
+        start, end = _month_bounds(today.year, today.month)
+        start_dt = _aware_min(start, tz)
+        end_dt = _aware_min(end, tz)
+        rows = (
+            Transaction.objects.filter(
+                user=user, status='completed', transaction_type='expense',
+                date__gte=start_dt, date__lt=end_dt,
+            )
+            .values('category_id', 'category__name', 'category__color', 'account__currency')
+            .annotate(total=Sum('amount'))
+        )
+        grouped = {}
+        for row in rows:
+            amount = _to_usd(row['total'], row['account__currency'], rates)
+            if amount <= 0:
+                continue
+            key = row['category_id']
+            if key not in grouped:
+                grouped[key] = {
+                    'id': key,
+                    'name': row['category__name'] or 'Sin categoría',
+                    'color': row['category__color'] or '',
+                    'total': 0.0,
+                }
+            grouped[key]['total'] += amount
+        result = sorted(grouped.values(), key=lambda item: (-item['total'], item['name']))
+        for item in result:
+            item['total'] = round(item['total'], 2)
+        return result
 
     @staticmethod
     def _monthly_flow(user, rates):

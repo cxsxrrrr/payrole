@@ -5,6 +5,7 @@ import api, { clearApiCache } from '../api/axios';
 import { prefetchAllPages, prefetchPage } from '../routes';
 import ThemeToggle from './ThemeToggle';
 import NotificationsButton from './NotificationsButton';
+import BrandMark from './BrandMark';
 import useMediaQuery from '../hooks/useMediaQuery';
 import {
   LayoutDashboard, ArrowRightLeft, Wallet, CreditCard, Bell, Repeat, Landmark, LogOut,
@@ -217,7 +218,7 @@ export default function Layout() {
         <div className={`lb-shell lb-only-desktop ${hideAmounts ? 'lb-hidden-amounts' : ''}`.trim()}>
           <aside key={`side-${navVersion}`} className="lb-sidebar" aria-label="Barra lateral">
             <Link to="/" className="lb-brand" aria-label="Payrole — ir al dashboard">
-              <i aria-hidden="true">P</i>
+              <BrandMark />
               <span>Payrole</span>
             </Link>
 
@@ -307,7 +308,7 @@ export default function Layout() {
             <header className="lb-top">
               <Link to="/" className="lb-btn lb-btn--sm app-mobile-brand" aria-label="Payrole — ir al dashboard">
                 <span className="lb-btn__label">
-                  <i aria-hidden="true">P</i>Payrole
+                  <BrandMark />Payrole
                 </span>
               </Link>
               <div className="lb-cluster lb-glass">

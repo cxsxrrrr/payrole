@@ -12,6 +12,27 @@ class CategorySerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['user']
 
+    def validate_name(self, value):
+        value = (value or '').strip()
+        if not value:
+            raise serializers.ValidationError('El nombre de la categoría es obligatorio.')
+        return value
+
+    def validate(self, attrs):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        name = attrs.get('name', getattr(self.instance, 'name', ''))
+        tx_type = attrs.get('transaction_type', getattr(self.instance, 'transaction_type', ''))
+        if user is not None and name:
+            qs = Category.objects.filter(
+                user=user, name__iexact=name, transaction_type=tx_type,
+            )
+            if self.instance is not None:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError({'name': 'Ya existe una categoría con ese nombre.'})
+        return attrs
+
 
 class PartialPaymentSerializer(serializers.ModelSerializer):
     class Meta:

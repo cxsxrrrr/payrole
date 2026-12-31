@@ -36,7 +36,7 @@ const nav = [
 
 const mobileTabs = [
   { path: '/', label: 'Inicio', icon: LayoutDashboard },
-  { path: '/transactions', label: 'Movimientos', shortLabel: 'Movs.', icon: ArrowRightLeft },
+  { path: '/transactions', label: 'Registro', icon: ArrowRightLeft },
   { path: '/calendar', label: 'Calendario', tinyLabel: 'Calend.', icon: CalendarDays },
   { path: '/accounts', label: 'Cuentas', icon: Landmark },
 ];

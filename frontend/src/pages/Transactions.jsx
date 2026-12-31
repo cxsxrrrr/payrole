@@ -418,7 +418,7 @@ export default function Transactions() {
             />
           </Field>
           <div className="form-grid form-grid--2">
-            <Field label="Monto">
+            <Field label="Monto" className="app-field--full">
               <Input
                 type="number"
                 step="any"
@@ -428,7 +428,7 @@ export default function Transactions() {
                 required
               />
             </Field>
-            <Field label="Fecha">
+            <Field label="Fecha" className="app-field--full">
               <Input
                 type="datetime-local"
                 value={form.date}

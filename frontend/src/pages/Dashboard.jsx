@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { errorMessage, getCached } from '../api/axios';
 import { AreaFlowChart, CategoryDonutChart } from '../components/charts';
+import AnimatedNumber from '../components/AnimatedNumber';
 import { Badge, Button, EmptyState, PageLoader, Segmented } from '../components/ui';
 import { useToast } from '../components/toast-context';
 import useAutoRefresh from '../hooks/useAutoRefresh';
@@ -157,7 +158,8 @@ export default function Dashboard() {
     load(true).catch((err) => notify(errorMessage(err), 'danger'));
   };
 
-  const heroValue = heroMode === 'total' ? fmtUsd(totalBalance) : fmtUsd(netFlow, true);
+  const heroNumber = heroMode === 'total' ? totalBalance : netFlow;
+  const heroFormat = heroMode === 'total' ? fmtUsd : (v) => fmtUsd(v, true);
   const heroSub = heroMode === 'total'
     ? `${accountsCount} cuenta${accountsCount === 1 ? '' : 's'} · convertido a USD con tasas de hoy`
     : `${netFlow >= 0 ? 'Positivo' : 'Negativo'} · ingresos − egresos históricos`;
@@ -217,7 +219,9 @@ export default function Dashboard() {
                   {info.count} cuenta{info.count > 1 ? 's' : ''}
                 </span>
               </span>
-              <span className="numeric app-balance-amount" data-private>{fmtRate(info.balance)}</span>
+              <span className="numeric app-balance-amount" data-private>
+                <AnimatedNumber value={info.balance} format={fmtRate} />
+              </span>
             </div>
             {(info.pending_in > 0 || info.pending_out > 0) && (
               <div className="pending-row">
@@ -260,14 +264,16 @@ export default function Dashboard() {
         >
           <div>
             <p className="lb-label">Balance total</p>
-            <span className="lb-amount" data-private>{fmtUsd(totalBalance)}</span>
+            <span className="lb-amount" data-private><AnimatedNumber value={totalBalance} format={fmtUsd} /></span>
             <small className="app-slide-note">
               {dateLabel} · {accountsCount} cuenta{accountsCount === 1 ? '' : 's'}
             </small>
           </div>
           <div>
             <p className="lb-label">Flujo neto</p>
-            <span className={`lb-amount ${netFlow >= 0 ? 'lb-pos' : 'lb-neg'}`} data-private>{fmtUsd(netFlow, true)}</span>
+            <span className={`lb-amount ${netFlow >= 0 ? 'lb-pos' : 'lb-neg'}`} data-private>
+              <AnimatedNumber value={netFlow} format={(v) => fmtUsd(v, true)} />
+            </span>
             <small className="app-slide-note">
               Ingresos {fmtUsd(totalIncome)} · Egresos {fmtUsd(totalExpense)}
             </small>
@@ -475,7 +481,9 @@ export default function Dashboard() {
           <div className="lb-hero__top">
             <div>
               <p className="lb-label" id="dash-hero-title">{dateLabel}</p>
-              <span className="lb-stat" data-private>{heroValue}</span>
+              <span className="lb-stat" data-private>
+                <AnimatedNumber value={heroNumber} format={heroFormat} />
+              </span>
               <p className="lb-label app-hero-sub">{heroSub}</p>
             </div>
             <Segmented
@@ -508,7 +516,7 @@ export default function Dashboard() {
         <section className="lb-panel lb-col-4" aria-labelledby="dash-month-title">
           <p className="lb-label" id="dash-month-title">Balance histórico</p>
           <span className={`lb-stat ${netFlow >= 0 ? 'lb-pos' : 'lb-neg'}`} data-private>
-            {fmtUsd(netFlow, true)}
+            <AnimatedNumber value={netFlow} format={(v) => fmtUsd(v, true)} />
           </span>
           <div
             className="lb-meter"
@@ -524,11 +532,15 @@ export default function Dashboard() {
           </p>
           <div className="lb-row">
             <span>Ingresos</span>
-            <b className="lb-pos" data-private>+{fmtUsd(totalIncome)}</b>
+            <b className="lb-pos" data-private>
+              <AnimatedNumber value={totalIncome} format={(v) => `+${fmtUsd(v)}`} />
+            </b>
           </div>
           <div className="lb-row">
             <span>Egresos</span>
-            <b className="lb-neg" data-private>−{fmtUsd(totalExpense)}</b>
+            <b className="lb-neg" data-private>
+              <AnimatedNumber value={totalExpense} format={(v) => `−${fmtUsd(v)}`} />
+            </b>
           </div>
         </section>
 

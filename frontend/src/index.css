@@ -396,7 +396,7 @@ img, svg { max-width: 100%; }
 
 /* ── Formularios ──────────────────────────────────────── */
 .app-field { display: grid; gap: 6px; align-content: start; min-width: 0; }
-.app-field__label { display: grid; gap: 6px; }
+.app-field__label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 .app-field__label > span:first-child { font-size: .88rem; font-weight: 500; color: var(--lb-muted); line-height: 1.2; }
 .app-field__hint { font-size: .78rem; color: var(--lb-muted); line-height: 1.4; }
 .app-cat-row { display: flex; align-items: center; gap: 8px; }
@@ -450,6 +450,35 @@ img, svg { max-width: 100%; }
 }
 .lb-select option { background: var(--lb-sheet); color: var(--lb-ink); }
 .lb-input:disabled { opacity: .55; cursor: not-allowed; }
+.lb-input {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.lb-input[type="date"],
+.lb-input[type="datetime-local"],
+.lb-input[type="time"],
+.lb-input[type="month"] {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding-inline: 10px;
+  font-size: .9rem;
+}
+.lb-input[type="date"]::-webkit-date-and-time-value,
+.lb-input[type="datetime-local"]::-webkit-date-and-time-value {
+  text-align: left;
+  min-width: 0;
+  margin-right: 4px;
+}
+.app-field--full { grid-column: 1 / -1; }
+.lb-input[type="date"]::-webkit-calendar-picker-indicator,
+.lb-input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  margin-left: auto;
+  flex: none;
+}
 .form-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 480px) {
   .form-grid--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -504,8 +533,14 @@ img, svg { max-width: 100%; }
 .app-modal__title { font-size: 1.25rem; font-weight: 600; line-height: 1.2; }
 .app-modal__actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; padding-top: 4px; }
 @keyframes app-fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes app-drawer-in { from { translate: 40px 0; opacity: 0; } to { translate: 0 0; opacity: 1; } }
-@keyframes app-sheet-in { from { translate: 0 48px; opacity: 0; } to { translate: 0 0; opacity: 1; } }
+@keyframes app-drawer-in {
+  from { translate: 40px 0; scale: .96 1.04; opacity: 0; }
+  to { translate: 0 0; scale: 1 1; opacity: 1; }
+}
+@keyframes app-sheet-in {
+  from { translate: 0 56px; scale: .94 1.06; opacity: 0; }
+  to { translate: 0 0; scale: 1 1; opacity: 1; }
+}
 
 .summary-box {
   display: grid; gap: 8px;
@@ -1042,7 +1077,46 @@ img, svg { max-width: 100%; }
   45% { background-color: var(--lb-lemon); color: #000; }
   100% { background-color: transparent; }
 }
-.animate-fade-up { /* el sistema Calma no anima la entrada de páginas */ }
+/* Animaciones de entrada inspiradas en la demo (muelle + cuenta ascendente) */
+@keyframes app-rise {
+  from { opacity: 0; translate: 0 14px; scale: .985; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
+@keyframes app-meter-grow {
+  from { scale: 0 1; }
+  to { scale: 1 1; }
+}
+@keyframes cat-seg-in {
+  from { opacity: 0; stroke-width: 5; }
+  to { opacity: 1; stroke-width: 18; }
+}
+.animate-fade-up {
+  animation: app-rise 520ms var(--lb-glide) both;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+.list-row {
+  animation: lb-row-in var(--lb-t-jelly) var(--lb-jelly) both;
+  animation-delay: calc(var(--i, 0) * 35ms);
+}
+.lb-row {
+  animation-delay: calc(var(--i, 0) * 35ms);
+}
+.lb-meter i {
+  transform-origin: left center;
+  animation: app-meter-grow 720ms var(--lb-glide) both;
+}
+.cat-chart__seg {
+  animation: cat-seg-in 650ms var(--lb-glide) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .list-row,
+  .lb-row,
+  .lb-meter i,
+  .cat-chart__seg {
+    animation: none !important;
+  }
+}
 
 /* ── Ajustes y componentes Liquid Brutal ──────────────── */
 a.lb-btn, a.lb-act, a.lb-quick, a.lb-action, a.lb-tile, .lb-link, .app-mobile-brand { text-decoration: none; }
@@ -1688,6 +1762,12 @@ a.lb-btn, a.lb-act, a.lb-quick, a.lb-action, a.lb-tile, .lb-link, .app-mobile-br
   /* Modales: pie de acciones siempre visible */
   .app-modal__dialog { padding: 20px 18px 16px; }
   .app-modal__dialog .form-grid { gap: 12px; }
+  .app-modal__dialog .lb-input[type="date"],
+  .app-modal__dialog .lb-input[type="datetime-local"],
+  .app-modal__dialog .lb-input[type="time"],
+  .app-modal__dialog .lb-input[type="month"] {
+    font-size: 1rem;
+  }
   .app-modal__actions {
     position: sticky;
     bottom: -16px;

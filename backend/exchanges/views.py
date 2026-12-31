@@ -46,13 +46,32 @@ class DailyRateViewSet(viewsets.ModelViewSet):
                 return None
 
         date_value = request.data.get('date') or timezone.localdate().isoformat()
+        rate_fields = ('usd_bs', 'eur_bs', 'usdt_bs')
+        raw_rates = {field: request.data.get(field) for field in rate_fields}
+        parsed = {}
+        for field, raw in raw_rates.items():
+            if raw in (None, ''):
+                parsed[field] = None
+                continue
+            value = to_decimal(raw)
+            if value is None or value <= 0:
+                return Response(
+                    {'error': f'La tasa {field.replace("_bs", "").upper()} debe ser un número mayor que cero.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            parsed[field] = value
+        if all(value is None for value in parsed.values()):
+            return Response(
+                {'error': 'Indica al menos una tasa (BCV dólar, BCV euro o Binance).'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         obj, _created = DailyRate.objects.update_or_create(
             user=request.user,
             date=date_value,
             defaults={
-                'usd_bs': to_decimal(request.data.get('usd_bs')),
-                'eur_bs': to_decimal(request.data.get('eur_bs')),
-                'usdt_bs': to_decimal(request.data.get('usdt_bs')),
+                'usd_bs': parsed['usd_bs'],
+                'eur_bs': parsed['eur_bs'],
+                'usdt_bs': parsed['usdt_bs'],
                 'sources': request.data.get('sources', 'manual'),
                 'notes': request.data.get('notes', ''),
             },

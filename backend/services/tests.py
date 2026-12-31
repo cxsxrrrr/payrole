@@ -223,6 +223,24 @@ class ServiceAutoPayTests(APITestCase):
         self.assertTrue(res.data['auto_pay'])
         self.assertEqual(res.data['rate_source'], 'bcv_usd')
 
+    def test_service_validation_amount_name_and_inactive_account(self):
+        payload = {
+            'name': 'Spotify', 'amount': '5.00', 'currency': 'USD',
+            'billing_cycle': 'monthly', 'next_payment_date': self.today.isoformat(),
+            'account': self.usd_account.id,
+        }
+        zero = self.client.post(reverse('service-list'), {**payload, 'amount': '0'}, format='json')
+        self.assertEqual(zero.status_code, 400)
+        self.assertIn('amount', zero.data)
+        blank = self.client.post(reverse('service-list'), {**payload, 'name': '   '}, format='json')
+        self.assertEqual(blank.status_code, 400)
+        self.assertIn('name', blank.data)
+        self.usd_account.is_active = False
+        self.usd_account.save(update_fields=['is_active'])
+        inactive = self.client.post(reverse('service-list'), payload, format='json')
+        self.assertEqual(inactive.status_code, 400)
+        self.assertIn('account', inactive.data)
+
     def test_auto_pay_isolated_between_users(self):
         other_user = User.objects.create_user(username='otro8', email='otro8@test.com', password='S3gura#123')
         other_account = Account.objects.create(

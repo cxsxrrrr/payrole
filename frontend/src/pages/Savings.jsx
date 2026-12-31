@@ -340,6 +340,18 @@ export default function Savings() {
       setMoveError('Escribe un monto mayor que cero.');
       return;
     }
+    if (move.mode === 'deposit' && selectedMoveAccount && amount > Number(selectedMoveAccount.balance)) {
+      setMoveError(
+        `Saldo insuficiente en ${selectedMoveAccount.name}: disponible ${selectedMoveAccount.currency} ${fmt(selectedMoveAccount.balance)}.`
+      );
+      return;
+    }
+    if (move.mode === 'withdraw' && amount > Number(move.goal.saved_amount)) {
+      setMoveError(
+        `No puedes retirar más de lo ahorrado en esta meta (${move.goal.currency} ${fmt(move.goal.saved_amount)}).`
+      );
+      return;
+    }
     setMoveSaving(true);
     try {
       const signed = move.mode === 'withdraw' ? -Math.abs(amount) : Math.abs(amount);

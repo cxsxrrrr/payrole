@@ -219,6 +219,14 @@ class SavingsAccountIntegrationTests(TestCase):
         self.assertEqual(dash['savings_total'], 0.0)
         self.assertEqual(dash['total_balance'], 1000.0)
 
+    def test_inactive_account_is_rejected(self):
+        self.bank.is_active = False
+        self.bank.save(update_fields=['is_active'])
+        res = self._deposit('100.00', self.bank)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('account', res.data)
+        self.assertEqual(SavingsEntry.objects.count(), 0)
+
     def test_delete_deposit_entry_returns_money_to_account(self):
         res = self._deposit('250.00', self.bank)
         self.assertEqual(res.status_code, 201, res.data)

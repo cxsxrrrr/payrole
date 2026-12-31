@@ -109,10 +109,28 @@ export default function Exchanges() {
     [rows]
   );
 
+  const validateRates = (values) => {
+    const provided = ['usd_bs', 'eur_bs', 'usdt_bs']
+      .map((key) => ({ key, raw: values[key] }))
+      .filter(({ raw }) => raw !== '' && raw !== null && raw !== undefined);
+    if (provided.length === 0) return 'Indica al menos una tasa (BCV dólar, BCV euro o Binance).';
+    const invalid = provided.find(({ raw }) => !(Number(raw) > 0));
+    if (invalid) {
+      const labels = { usd_bs: 'BCV dólar', eur_bs: 'BCV euro', usdt_bs: 'Binance' };
+      return `La tasa ${labels[invalid.key]} debe ser un número mayor que cero.`;
+    }
+    return '';
+  };
+
   const saveToday = async (e) => {
     e.preventDefault();
-    setSaving(true);
     setError('');
+    const ratesError = validateRates(form);
+    if (ratesError) {
+      setError(ratesError);
+      return;
+    }
+    setSaving(true);
     try {
       await api.post('/exchanges/daily-rates/upsert/', {
         ...form,
@@ -142,8 +160,13 @@ export default function Exchanges() {
   };
 
   const saveEdit = async () => {
-    setEditSaving(true);
     setError('');
+    const ratesError = validateRates(editForm);
+    if (ratesError) {
+      setError(ratesError);
+      return;
+    }
+    setEditSaving(true);
     try {
       await api.patch(`/exchanges/daily-rates/${editRow.id}/`, editForm);
       setEditFormOpen(false);

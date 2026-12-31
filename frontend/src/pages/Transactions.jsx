@@ -242,6 +242,14 @@ export default function Transactions() {
 
   const save = async () => {
     setError('');
+    if (!form.description.trim()) {
+      setError('La descripción es obligatoria.');
+      return;
+    }
+    if (!(Number(form.amount) > 0)) {
+      setError('El monto debe ser mayor que cero.');
+      return;
+    }
     if (!form.category) {
       setError('La categoría es obligatoria.');
       return;

@@ -170,8 +170,12 @@ export default function Reminders() {
   };
 
   const save = async () => {
-    setSaving(true);
     setError('');
+    if (!form.title.trim()) {
+      setError('El título del recordatorio es obligatorio.');
+      return;
+    }
+    setSaving(true);
     try {
       const payload = { ...form, service: form.service || null };
       if (form.id) await api.patch(`/reminders/reminders/${form.id}/`, payload);

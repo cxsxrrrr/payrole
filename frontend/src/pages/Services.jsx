@@ -118,8 +118,16 @@ export default function Services() {
   };
 
   const save = async () => {
-    setSaving(true);
     setError('');
+    if (!form.name.trim()) {
+      setError('El nombre del servicio es obligatorio.');
+      return;
+    }
+    if (!(Number(form.amount) > 0)) {
+      setError('El monto del servicio debe ser mayor que cero.');
+      return;
+    }
+    setSaving(true);
     try {
       const payload = {
         ...form,
@@ -358,7 +366,7 @@ export default function Services() {
           </Field>
           <div className="form-grid form-grid--2">
             <Field label="Monto">
-              <Input type="number" step="any" min="0" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
+              <Input type="number" step="0.01" min="0.01" inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
             </Field>
             <Field label="Moneda">
               <Select value={form.currency} onChange={(e) => changeCurrency(e.target.value)}>

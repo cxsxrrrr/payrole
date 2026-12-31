@@ -245,3 +245,48 @@ class RecurringIncomeTests(APITestCase):
         self.assertEqual(listing['count'], 0)
         self.other_account.refresh_from_db()
         self.assertEqual(self.other_account.balance, 500)
+
+
+class TransactionValidationTests(APITestCase):
+    def setUp(self):
+        from decimal import Decimal
+        from accounts.models import Account
+        self.user = User.objects.create_user(
+            username='valuser', email='val@test.com', password='S3gura#123'
+        )
+        self.account = Account.objects.create(
+            user=self.user, name='Banco', account_type='bank', currency='USD',
+            balance=Decimal('100'),
+        )
+        category = self.user.categories.create(name='Comida', transaction_type='expense')
+        self.client.force_authenticate(user=self.user)
+        self.base = {
+            'transaction_type': 'expense',
+            'amount': '10.00',
+            'description': 'Almuerzo',
+            'date': '2026-12-31T12:00:00Z',
+            'account': self.account.id,
+            'category': category.id,
+            'status': 'completed',
+        }
+
+    def test_transaction_rejects_non_positive_amount_and_blank_description(self):
+        zero = self.client.post('/api/transactions/transactions/', {**self.base, 'amount': '0'}, format='json')
+        self.assertEqual(zero.status_code, 400)
+        self.assertIn('amount', zero.data)
+        negative = self.client.post('/api/transactions/transactions/', {**self.base, 'amount': '-5'}, format='json')
+        self.assertEqual(negative.status_code, 400)
+        self.assertIn('amount', negative.data)
+        blank = self.client.post('/api/transactions/transactions/', {**self.base, 'description': '   '}, format='json')
+        self.assertEqual(blank.status_code, 400)
+        self.assertIn('description', blank.data)
+
+    def test_recurring_income_rejects_inactive_account(self):
+        self.account.is_active = False
+        self.account.save(update_fields=['is_active'])
+        res = self.client.post('/api/transactions/recurring/', {
+            'name': 'Nómina', 'account': self.account.id, 'amount': '100.00',
+            'currency': 'USD', 'frequency': 'monthly', 'next_date': '2026-12-31',
+        }, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('account', res.data)

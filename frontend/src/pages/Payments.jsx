@@ -30,6 +30,7 @@ export default function Payments() {
   const [busyId, setBusyId] = useState(null);
   const [flashId, setFlashId] = useState(null);
 
+  const activeAccounts = accounts.filter((a) => a.is_active !== false);
   const reqRef = useRef(0);
 
   const load = useCallback(
@@ -66,10 +67,9 @@ export default function Payments() {
   }, 45000);
 
   const openPay = () => {
-    const source = accounts.filter((a) => a.is_active !== false);
-    const preferred = source.find((a) => a.is_default)
-      || source.find((a) => a.currency === 'USD')
-      || source[0];
+    const preferred = activeAccounts.find((a) => a.is_default)
+      || activeAccounts.find((a) => a.currency === 'USD')
+      || activeAccounts[0];
     setPayForm({
       ...emptyPayment,
       account: preferred ? preferred.id : '',
@@ -92,6 +92,10 @@ export default function Payments() {
     setError('');
     if (!payForm.account) {
       setError('Selecciona una cuenta para el pago.');
+      return;
+    }
+    if (!(Number(payForm.amount) > 0)) {
+      setError('El monto del pago debe ser mayor que cero.');
       return;
     }
     setSaving(true);
@@ -226,11 +230,11 @@ export default function Payments() {
         <form onSubmit={(e) => { e.preventDefault(); savePayment(); }} className="form-grid">
           <Field
             label="Cuenta"
-            hint={accounts.length ? 'Se usa la moneda de la cuenta seleccionada.' : 'No tienes cuentas todavía. Crea una en la sección Cuentas.'}
+            hint={activeAccounts.length ? 'Se usa la moneda de la cuenta seleccionada.' : 'No tienes cuentas activas. Crea una en la sección Cuentas.'}
           >
             <Select value={payForm.account} onChange={(e) => changeAccount(e.target.value)} required>
-              {accounts.length === 0 && <option value="">Sin cuentas disponibles</option>}
-              {accounts.map((a) => (
+              {activeAccounts.length === 0 && <option value="">Sin cuentas disponibles</option>}
+              {activeAccounts.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name} ({a.currency}){a.is_default ? ' · predeterminada' : ''}
                 </option>
@@ -245,7 +249,7 @@ export default function Payments() {
           </Field>
           <div className="form-grid form-grid--2">
             <Field label="Monto">
-              <Input type="number" step="any" min="0" value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} required />
+              <Input type="number" step="0.01" min="0.01" inputMode="decimal" value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} required />
             </Field>
             <Field label="Moneda">
               <Input value={payForm.currency} readOnly disabled aria-label="Moneda de la cuenta seleccionada" />
@@ -257,7 +261,7 @@ export default function Payments() {
           {error && <p className="form-error" role="alert">{error}</p>}
           <div className="app-modal__actions">
             <Button variant="ghost" onClick={() => setPayModal(false)}>Cancelar</Button>
-            <Button type="submit" loading={saving} disabled={!accounts.length}>Crear pago</Button>
+            <Button type="submit" loading={saving} disabled={!activeAccounts.length}>Crear pago</Button>
           </div>
         </form>
       </Modal>

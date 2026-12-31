@@ -6,6 +6,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import User
+from services.models import Service
 from .models import Reminder
 from .services import send_due_reminder_notifications
 from .telegram import (
@@ -255,3 +256,32 @@ class TelegramReminderDeliveryTests(TestCase):
         self.reminder.refresh_from_db()
         self.assertEqual(self.reminder.status, 'pending')
         self.assertEqual(self.reminder.due_date, original_due + timedelta(days=1))
+
+
+class ReminderValidationTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='remval', email='remval@test.com', password='S3gura#123')
+        self.other = User.objects.create_user(username='remother', email='remother@test.com', password='S3gura#123')
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def test_reminder_requires_title_and_own_service(self):
+        from django.utils import timezone
+        payload = {
+            'title': '   ',
+            'due_date': (timezone.now() + timedelta(days=1)).isoformat(),
+        }
+        blank = self.client.post('/api/reminders/reminders/', payload, format='json')
+        self.assertEqual(blank.status_code, 400)
+        self.assertIn('title', blank.data)
+
+        other_service = Service.objects.create(
+            user=self.other, name='Ajeno', amount='10', currency='USD',
+            next_payment_date=timezone.localdate(),
+        )
+        foreign = self.client.post('/api/reminders/reminders/', {
+            'title': 'Cobro', 'due_date': (timezone.now() + timedelta(days=1)).isoformat(),
+            'service': other_service.id,
+        }, format='json')
+        self.assertEqual(foreign.status_code, 400)
+        self.assertIn('service', foreign.data)

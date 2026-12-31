@@ -14,6 +14,11 @@ class PaymentSerializer(serializers.ModelSerializer):
             'account': {'required': True, 'allow_null': False},
         }
 
+    def validate_amount(self, value):
+        if value is None or value <= 0:
+            raise serializers.ValidationError('El monto del pago debe ser mayor que cero.')
+        return value
+
     def validate(self, attrs):
         request = self.context.get('request')
         user = getattr(request, 'user', None)
@@ -23,6 +28,8 @@ class PaymentSerializer(serializers.ModelSerializer):
 
         if account is not None and user is not None and account.user_id != user.id:
             raise serializers.ValidationError({'account': 'Esta cuenta no te pertenece.'})
+        if account is not None and not account.is_active:
+            raise serializers.ValidationError({'account': 'La cuenta está inactiva.'})
         if service is not None and user is not None and service.user_id != user.id:
             raise serializers.ValidationError({'service': 'Este servicio no te pertenece.'})
 

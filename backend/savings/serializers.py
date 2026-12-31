@@ -118,6 +118,8 @@ class SavingsEntrySerializer(serializers.ModelSerializer):
         if account is not None:
             if user is not None and account.user_id != user.id:
                 raise serializers.ValidationError({'account': 'Esta cuenta no te pertenece.'})
+            if not account.is_active:
+                raise serializers.ValidationError({'account': 'La cuenta está inactiva.'})
             if goal is not None and account.currency != goal.currency:
                 raise serializers.ValidationError({
                     'account': f'La cuenta debe estar en {goal.currency} para esta meta.',

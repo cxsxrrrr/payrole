@@ -72,6 +72,18 @@ class AccountSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['user']
 
+    def validate_name(self, value):
+        value = (value or '').strip()
+        if not value:
+            raise serializers.ValidationError('El nombre de la cuenta es obligatorio.')
+        return value
+
+    def validate_currency(self, value):
+        value = (value or '').strip().upper()
+        if not value:
+            raise serializers.ValidationError('Indica una moneda.')
+        return value
+
     def validate_last_four(self, value):
         value = (value or '').strip()
         if value and not re.fullmatch(r'\d{4}', value):

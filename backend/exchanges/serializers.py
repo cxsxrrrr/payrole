@@ -13,6 +13,20 @@ class DailyRateSerializer(serializers.ModelSerializer):
         fields = ['id', 'date', 'usd_bs', 'eur_bs', 'usdt_bs', 'sources', 'notes', 'delta_usd', 'delta_usdt', 'created_at', 'updated_at']
         read_only_fields = ['user']
 
+    def _positive_rate(self, value, label):
+        if value is not None and value <= 0:
+            raise serializers.ValidationError(f'La tasa {label} debe ser mayor que cero.')
+        return value
+
+    def validate_usd_bs(self, value):
+        return self._positive_rate(value, 'BCV dólar')
+
+    def validate_eur_bs(self, value):
+        return self._positive_rate(value, 'BCV euro')
+
+    def validate_usdt_bs(self, value):
+        return self._positive_rate(value, 'Binance')
+
     def _prev(self, obj):
         return DailyRate.objects.filter(user=obj.user, date__lt=obj.date).order_by('-date').first()
 
@@ -52,3 +66,13 @@ class ExchangeOperationSerializer(serializers.ModelSerializer):
         model = ExchangeOperation
         fields = '__all__'
         read_only_fields = ['user', 'total']
+
+    def validate_amount(self, value):
+        if value is None or value <= 0:
+            raise serializers.ValidationError('El monto debe ser mayor que cero.')
+        return value
+
+    def validate_rate(self, value):
+        if value is None or value <= 0:
+            raise serializers.ValidationError('La tasa debe ser mayor que cero.')
+        return value

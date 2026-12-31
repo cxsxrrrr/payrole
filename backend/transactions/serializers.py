@@ -52,6 +52,17 @@ class TransactionSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['user']
 
+    def validate_amount(self, value):
+        if value is None or value <= 0:
+            raise serializers.ValidationError('El monto debe ser mayor que cero.')
+        return value
+
+    def validate_description(self, value):
+        value = (value or '').strip()
+        if not value:
+            raise serializers.ValidationError('La descripción es obligatoria.')
+        return value
+
     def validate(self, attrs):
         request = self.context.get('request')
         user = getattr(request, 'user', None)
@@ -118,6 +129,8 @@ class RecurringIncomeSerializer(serializers.ModelSerializer):
         if account is not None:
             if user is not None and account.user_id != user.id:
                 raise serializers.ValidationError({'account': 'Esta cuenta no te pertenece.'})
+            if not account.is_active:
+                raise serializers.ValidationError({'account': 'La cuenta está inactiva.'})
             if not currency:
                 attrs['currency'] = account.currency
                 currency = account.currency

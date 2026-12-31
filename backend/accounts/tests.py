@@ -589,3 +589,38 @@ class ExchangeTests(APITestCase):
     def test_resolve_rate_demo(self):
         total = resolve_rate('BTC/USDT', Decimal('2'))
         self.assertEqual(total, Decimal('128000.00'))
+
+
+class InputValidationTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='inputval', email='inputval@test.com', password='S3gura#123'
+        )
+        self.client.force_authenticate(user=self.user)
+
+    def test_account_name_required_and_currency_normalized(self):
+        blank = self.client.post('/api/accounts/accounts/', {
+            'name': '   ', 'account_type': 'bank', 'currency': 'USD', 'balance': '10',
+        }, format='json')
+        self.assertEqual(blank.status_code, 400)
+        self.assertIn('name', blank.data)
+        ok = self.client.post('/api/accounts/accounts/', {
+            'name': '  Banco  ', 'account_type': 'bank', 'currency': 'usd', 'balance': '10',
+        }, format='json')
+        self.assertEqual(ok.status_code, 201, ok.data)
+        self.assertEqual(ok.data['name'], 'Banco')
+        self.assertEqual(ok.data['currency'], 'USD')
+
+    def test_daily_rate_rejects_negative_invalid_or_empty_rates(self):
+        negative = self.client.post(reverse('daily-rate-upsert'), {'usd_bs': '-1'}, format='json')
+        self.assertEqual(negative.status_code, 400)
+        invalid = self.client.post(reverse('daily-rate-upsert'), {'usd_bs': 'abc'}, format='json')
+        self.assertEqual(invalid.status_code, 400)
+        empty = self.client.post(reverse('daily-rate-upsert'), {}, format='json')
+        self.assertEqual(empty.status_code, 400)
+
+        from exchanges.models import DailyRate
+        row = DailyRate.objects.create(user=self.user, date=date.today(), usd_bs=Decimal('60'))
+        patch = self.client.patch(reverse('daily-rate-detail', args=[row.id]), {'usd_bs': '0'}, format='json')
+        self.assertEqual(patch.status_code, 400)
+        self.assertIn('usd_bs', patch.data)

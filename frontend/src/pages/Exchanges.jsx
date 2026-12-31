@@ -305,7 +305,7 @@ export default function Exchanges() {
           <EmptyState icon={Landmark} title="Sin registros" text="Guarda el primer registro del día para empezar el control." />
         ) : (
           <>
-          <p className="table-hint">Desliza horizontalmente para ver todas las columnas →</p>
+          <p className="table-hint">Desliza para ver más columnas →</p>
           <div className="table-wrap">
             <table className="table" style={{ minWidth: 720 }}>
               <caption className="sr-only">Histórico diario de tasas de cambio</caption>

@@ -159,7 +159,7 @@ export default function Payments() {
           <EmptyState icon={Zap} title="Sin pagos" text="Los pagos de servicios y manuales aparecerán aquí." />
         ) : (
           <>
-          <p className="table-hint">Desliza horizontalmente para ver todas las columnas →</p>
+          <p className="table-hint">Desliza para ver más columnas →</p>
           <div className="table-wrap">
             <table className="table" style={{ minWidth: 700 }}>
               <caption className="sr-only">Listado de pagos</caption>

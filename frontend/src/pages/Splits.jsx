@@ -1304,7 +1304,7 @@ function SplitGroupDetail({ groupId }) {
             />
           ) : (
             <>
-              <p className="table-hint">Desliza horizontalmente para ver todas las columnas →</p>
+              <p className="table-hint">Desliza para ver más columnas →</p>
               <div className="table-wrap">
                 <table className="table" style={{ minWidth: 620 }}>
                   <caption className="sr-only">Gastos del grupo {group.name}</caption>

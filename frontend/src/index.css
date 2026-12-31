@@ -2228,6 +2228,14 @@ a.lb-btn, a.lb-act, a.lb-quick, a.lb-action, a.lb-tile, .lb-link, .app-mobile-br
   .app-recurring-cta__text { flex-basis: 180px; }
   .app-recurring-cta > .lb-btn { width: 100%; }
 }
-@media (min-width: 1100px) {
-  .lb-shell .lb-quicks { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.app-recurring-option {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--lb-edge);
+  border-radius: 12px;
+  background: var(--lb-sheet);
 }
+.app-recurring-option .checkbox-row { min-height: 32px; }
+.app-recurring-option .app-field__hint { margin: 0; }
+.app-recurring-option b { color: var(--lb-ink); font-weight: 600; }

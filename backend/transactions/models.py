@@ -79,6 +79,11 @@ class RecurringIncome(models.Model):
     account = models.ForeignKey(
         'accounts.Account', on_delete=models.CASCADE, related_name='recurring_incomes'
     )
+    category = models.ForeignKey(
+        Category, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='recurring_incomes',
+        help_text='Categoría que usarán los ingresos generados automáticamente.',
+    )
     amount = models.DecimalField(max_digits=18, decimal_places=8)
     currency = models.CharField(max_length=10, default='USD')
     frequency = models.CharField(max_length=12, choices=FREQUENCY_CHOICES, default='monthly')

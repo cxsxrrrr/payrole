@@ -10,7 +10,7 @@ import useReducedMotion from '../hooks/useReducedMotion';
 import useMediaQuery from '../hooks/useMediaQuery';
 import {
   ArrowUpRight, ArrowDownRight, Landmark, BellRing, Clock3, Wallet2, RefreshCw, ArrowRight,
-  Plus, Repeat, CalendarDays, Bell, HandCoins, PiggyBank, CalendarClock,
+  Plus, Repeat, CalendarDays, Bell, HandCoins, PiggyBank,
 } from 'lucide-react';
 
 function fmtRate(value) {
@@ -333,11 +333,6 @@ export default function Dashboard() {
             <b>Servicios</b>
             <small>Luz, agua e internet.</small>
           </Link>
-          <Link to="/recurring?nuevo=1" className="lb-tile">
-            <CalendarClock size={26} aria-hidden="true" />
-            <b>Ingreso recurrente</b>
-            <small>Nómina y pagos fijos.</small>
-          </Link>
           <Link to="/reminders" className="lb-tile">
             <Bell size={26} aria-hidden="true" />
             <b>Recordatorios</b>
@@ -564,11 +559,6 @@ export default function Dashboard() {
             <Wallet2 size={22} aria-hidden="true" />
             <span className="lb-quick__title">Servicios</span>
             <span className="lb-label">Luz, agua, internet</span>
-          </Link>
-          <Link to="/recurring" className="lb-quick">
-            <CalendarClock size={22} aria-hidden="true" />
-            <span className="lb-quick__title">Recurrentes</span>
-            <span className="lb-label">Nómina e ingresos fijos</span>
           </Link>
           <Link to="/calendar" className="lb-quick">
             <CalendarDays size={22} aria-hidden="true" />

@@ -19,6 +19,7 @@ from .services import (
     pending_queryset,
 )
 from .recurring import (
+    create_recurring_from_transaction,
     create_recurring_transaction,
     next_occurrence,
     process_due_recurring_incomes,
@@ -60,8 +61,13 @@ class TransactionViewSet(viewsets.ModelViewSet):
         return super().list(request, *args, **kwargs)
 
     def perform_create(self, serializer):
-        tx = serializer.save(user=self.request.user)
-        adjust_after_create(tx)
+        from django.db import transaction as db_transaction
+        with db_transaction.atomic():
+            tx = serializer.save(user=self.request.user)
+            adjust_after_create(tx)
+            frequency = getattr(tx, '_recurring_frequency', None)
+            if frequency and tx.transaction_type == 'income':
+                create_recurring_from_transaction(tx, frequency)
 
     def perform_update(self, serializer):
         old_account = serializer.instance.account

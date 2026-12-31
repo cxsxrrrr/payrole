@@ -42,7 +42,7 @@ def create_recurring_transaction(recurring, occurrence_date, category=None):
     from .services import adjust_after_create
 
     if category is None:
-        category = _recurring_category(recurring.user, {})
+        category = recurring.category or _recurring_category(recurring.user, {})
     tx = Transaction.objects.create(
         user=recurring.user,
         account=recurring.account,
@@ -56,6 +56,32 @@ def create_recurring_transaction(recurring, occurrence_date, category=None):
     )
     adjust_after_create(tx)
     return tx
+
+
+def create_recurring_from_transaction(transaction, frequency, today=None):
+    """Crea la programación recurrente a partir de un ingreso ya registrado.
+
+    La transacción actual cuenta como la primera ocurrencia; la próxima fecha se
+    calcula a partir de hoy (o de la fecha de la transacción si es futura).
+    """
+    from .models import RecurringIncome
+
+    today = today or timezone.localdate()
+    tx_date = transaction.date
+    if timezone.is_aware(tx_date):
+        tx_date = timezone.localtime(tx_date).date()
+    base = max(tx_date, today)
+    return RecurringIncome.objects.create(
+        user=transaction.user,
+        name=(transaction.description or 'Ingreso recurrente')[:150],
+        account=transaction.account,
+        category=transaction.category,
+        amount=transaction.amount,
+        currency=transaction.account.currency,
+        frequency=frequency,
+        next_date=next_occurrence(base, frequency),
+        status='active',
+    )
 
 
 def process_due_recurring_incomes(user=None, today=None):
@@ -86,7 +112,7 @@ def process_due_recurring_incomes(user=None, today=None):
             )
             if recurring is None or recurring.next_date > today:
                 continue
-            category = _recurring_category(recurring.user, category_cache)
+            category = recurring.category or _recurring_category(recurring.user, category_cache)
             occurrences = 0
             while recurring.next_date <= today and occurrences < 24 and created < 500:
                 create_recurring_transaction(recurring, recurring.next_date, category)

@@ -46,27 +46,27 @@ class TransactionSerializer(serializers.ModelSerializer):
     account_name = serializers.CharField(source='account.name', read_only=True)
     paid_amount = serializers.SerializerMethodField()
     remaining = serializers.SerializerMethodField()
+    recurring_frequency = serializers.ChoiceField(
+        choices=RecurringIncome.FREQUENCY_CHOICES,
+        required=False,
+        write_only=True,
+        allow_null=True,
+    )
 
     class Meta:
         model = Transaction
         fields = '__all__'
         read_only_fields = ['user']
 
-    def validate_amount(self, value):
-        if value is None or value <= 0:
-            raise serializers.ValidationError('El monto debe ser mayor que cero.')
-        return value
-
-    def validate_description(self, value):
-        value = (value or '').strip()
-        if not value:
-            raise serializers.ValidationError('La descripción es obligatoria.')
-        return value
-
     def validate(self, attrs):
         request = self.context.get('request')
         user = getattr(request, 'user', None)
         tx_type = attrs.get('transaction_type', getattr(self.instance, 'transaction_type', None))
+        recurring_frequency = attrs.get('recurring_frequency')
+        if recurring_frequency and tx_type != 'income':
+            raise serializers.ValidationError({
+                'recurring_frequency': 'Solo los ingresos pueden ser recurrentes.',
+            })
         requiring_category = self.instance is None or 'category' in attrs
         category = attrs.get('category', getattr(self.instance, 'category', None))
         if requiring_category and category is None:
@@ -82,6 +82,24 @@ class TransactionSerializer(serializers.ModelSerializer):
         if account is not None and user is not None and account.user_id != user.id:
             raise serializers.ValidationError({'account': 'Esta cuenta no te pertenece.'})
         return attrs
+
+    def create(self, validated_data):
+        recurring_frequency = validated_data.pop('recurring_frequency', None)
+        tx = super().create(validated_data)
+        if recurring_frequency:
+            tx._recurring_frequency = recurring_frequency
+        return tx
+
+    def validate_amount(self, value):
+        if value is None or value <= 0:
+            raise serializers.ValidationError('El monto debe ser mayor que cero.')
+        return value
+
+    def validate_description(self, value):
+        value = (value or '').strip()
+        if not value:
+            raise serializers.ValidationError('La descripción es obligatoria.')
+        return value
 
     def _paid(self, obj):
         # Usa el caché de prefetch_related y calcula la suma una sola vez por objeto.
@@ -101,14 +119,27 @@ class TransactionSerializer(serializers.ModelSerializer):
 
 class RecurringIncomeSerializer(serializers.ModelSerializer):
     account_name = serializers.CharField(source='account.name', read_only=True)
+    category_name = serializers.CharField(source='category.name', read_only=True)
 
     class Meta:
         model = RecurringIncome
         fields = [
-            'id', 'name', 'account', 'account_name', 'amount', 'currency',
-            'frequency', 'next_date', 'status', 'created_at', 'updated_at',
+            'id', 'name', 'account', 'account_name', 'category', 'category_name',
+            'amount', 'currency', 'frequency', 'next_date', 'status',
+            'created_at', 'updated_at',
         ]
         read_only_fields = ['created_at', 'updated_at']
+
+    def validate_category(self, category):
+        if category is None:
+            return category
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if user is not None and category.user_id != user.id:
+            raise serializers.ValidationError('Esta categoría no te pertenece.')
+        if category.transaction_type != 'income':
+            raise serializers.ValidationError('La categoría debe ser de ingreso.')
+        return category
 
     def validate_amount(self, value):
         if value is None or value <= 0:

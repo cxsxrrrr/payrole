@@ -163,6 +163,11 @@ Módulo `/savings` (API `/api/savings/`):
 
 Módulo **Recurrentes** (`/recurring`, API `/api/transactions/recurring/`):
 
+- Al crear un **Ingreso** en Transacciones se puede marcar «Repetir este ingreso
+  automáticamente» y elegir la frecuencia (semanal, quincenal, mensual o anual):
+  el ingreso actual se registra y se crea la programación con su misma cuenta y
+  categoría; la próxima fecha se calcula desde hoy. También se pueden crear,
+  editar, pausar o eliminar desde «Gestionar ingresos recurrentes» en Transacciones.
 - Configura nombre, monto, cuenta, frecuencia (semanal, quincenal, mensual o
   anual), próxima fecha y estado (activo/pausado). La moneda se toma de la cuenta.
 - Al llegar la fecha se crea automáticamente una transacción de ingreso con

@@ -5,7 +5,7 @@ import { Badge, Button, EmptyState, Field, Input, Modal, PanelLoader, Select, Te
 import { useToast } from '../components/toast-context';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import useDebouncedValue from '../hooks/useDebouncedValue';
-import { ArrowRightLeft, Plus, Search, Trash2, Pencil, Coins, Copy, CalendarClock } from 'lucide-react';
+import { ArrowRightLeft, Plus, Search, Trash2, Pencil, Coins, Copy } from 'lucide-react';
 
 function fmtAmount(v) {
   return Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -27,7 +27,40 @@ const emptyForm = {
   account: '',
   category: '',
   status: 'completed',
+  recurring_frequency: '',
 };
+
+const FREQ_LABEL = {
+  weekly: 'semana',
+  biweekly: 'quincena',
+  monthly: 'mes',
+  yearly: 'año',
+};
+
+function nextRecurringPreview(dateStr, frequency) {
+  const now = new Date();
+  const chosen = dateStr ? new Date(dateStr) : now;
+  const base = chosen > now ? chosen : now;
+  const result = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+  if (frequency === 'weekly') {
+    result.setDate(result.getDate() + 7);
+  } else if (frequency === 'biweekly') {
+    result.setDate(result.getDate() + 14);
+  } else if (frequency === 'yearly') {
+    const day = result.getDate();
+    result.setDate(1);
+    result.setFullYear(result.getFullYear() + 1);
+    const max = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate();
+    result.setDate(Math.min(day, max));
+  } else {
+    const day = result.getDate();
+    result.setDate(1);
+    result.setMonth(result.getMonth() + 1);
+    const max = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate();
+    result.setDate(Math.min(day, max));
+  }
+  return result;
+}
 
 const PAGE_SIZE = 10;
 const CATEGORY_PALETTE = ['#92fcf8', '#1efc70', '#fcd800', '#fc0001', '#8b5cf6', '#ff8a3d'];
@@ -168,6 +201,7 @@ export default function Transactions() {
       account: t.account,
       category: t.category || '',
       status: t.status,
+      recurring_frequency: '',
     });
     setError('');
     setCatCreating(false);
@@ -186,6 +220,7 @@ export default function Transactions() {
       account: t.account,
       category: t.category || '',
       status: t.status,
+      recurring_frequency: '',
     });
     setError('');
     setCatCreating(false);
@@ -208,6 +243,7 @@ export default function Transactions() {
         ...prev,
         transaction_type: transactionType,
         category: stillValid ? prev.category : (fallback?.id || ''),
+        recurring_frequency: transactionType === 'income' ? prev.recurring_frequency : '',
       };
     });
   };
@@ -256,11 +292,28 @@ export default function Transactions() {
     }
     setSaving(true);
     try {
-      const payload = { ...form, category: form.category || null };
+      const recurring = !form.id && form.transaction_type === 'income' && form.recurring_frequency;
+      const payload = {
+        transaction_type: form.transaction_type,
+        amount: form.amount,
+        description: form.description,
+        date: form.date,
+        account: form.account,
+        category: form.category || null,
+        status: form.status,
+        ...(recurring ? { recurring_frequency: form.recurring_frequency } : {}),
+      };
       if (form.id) await api.patch(`/transactions/transactions/${form.id}/`, payload);
       else await api.post('/transactions/transactions/', payload);
       setModal(null);
-      notify(form.id ? 'Transacción actualizada' : 'Transacción creada', 'success');
+      notify(
+        form.id
+          ? 'Transacción actualizada'
+          : recurring
+            ? 'Ingreso registrado; se repetirá automáticamente'
+            : 'Transacción creada',
+        'success'
+      );
       reload();
     } catch (err) {
       setError(errorMessage(err));
@@ -309,7 +362,10 @@ export default function Transactions() {
       <header className="app-page-head">
         <div>
           <h1>Transacciones</h1>
-          <p className="app-sub">{count} movimientos registrados</p>
+          <p className="app-sub">
+            {count} movimientos registrados ·{' '}
+            <Link to="/recurring" className="lb-link">Gestionar ingresos recurrentes</Link>
+          </p>
         </div>
         <div className="app-actions">
           <Button variant="emerald" onClick={() => openCreate('income')}>
@@ -320,17 +376,6 @@ export default function Transactions() {
           </Button>
         </div>
       </header>
-
-      <Link to="/recurring?nuevo=1" className="lb-panel app-recurring-cta">
-        <span className="tile tile--mint" aria-hidden="true"><CalendarClock size={18} /></span>
-        <span className="app-recurring-cta__text">
-          <b>¿Cobras nómina, alquiler o algo fijo cada mes?</b>
-          <small>Configura un ingreso recurrente y se sumará solo a tu cuenta en cada fecha.</small>
-        </span>
-        <span className="lb-btn lb-btn--sm lb-btn--cobalt app-btn">
-          <span className="lb-btn__label"><Plus size={14} aria-hidden="true" /> Nuevo ingreso recurrente</span>
-        </span>
-      </Link>
 
       <div className="app-toolbar">
         <div className="app-search" aria-busy={isDebouncing}>
@@ -570,6 +615,45 @@ export default function Transactions() {
               <span className="app-field__hint">Obligatoria · pulsa + para crear una categoría</span>
             </div>
           </div>
+          {form.transaction_type === 'income' && !form.id && (
+            <div className="app-recurring-option">
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.recurring_frequency)}
+                  onChange={(e) => setForm({
+                    ...form,
+                    recurring_frequency: e.target.checked ? 'monthly' : '',
+                  })}
+                />
+                Repetir este ingreso automáticamente
+              </label>
+              {form.recurring_frequency && (
+                <>
+                  <Field label="Frecuencia">
+                    <Select
+                      value={form.recurring_frequency}
+                      onChange={(e) => setForm({ ...form, recurring_frequency: e.target.value })}
+                    >
+                      <option value="weekly">Semanal</option>
+                      <option value="biweekly">Quincenal</option>
+                      <option value="monthly">Mensual</option>
+                      <option value="yearly">Anual</option>
+                    </Select>
+                  </Field>
+                  <p className="app-field__hint">
+                    Se registrará solo en la cuenta cada {FREQ_LABEL[form.recurring_frequency]}. Próximo:{' '}
+                    <b>
+                      {nextRecurringPreview(form.date, form.recurring_frequency).toLocaleDateString('es-VE', {
+                        day: 'numeric', month: 'short', year: 'numeric',
+                      })}
+                    </b>
+                    . Este ingreso cuenta como el primero.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
           {error && <p className="form-error" role="alert">{error}</p>}
           <div className="app-modal__actions">
             <Button variant="ghost" onClick={() => setModal(null)}>Cancelar</Button>

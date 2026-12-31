@@ -235,6 +235,20 @@ class RecurringIncomeTests(APITestCase):
         self.assertEqual(next_occurrence(date(2026, 12, 31), 'monthly'), date(2027, 1, 31))
         self.assertEqual(next_occurrence(date(2026, 12, 31), 'weekly'), date(2027, 1, 7))
 
+    def test_generated_income_uses_category_of_recurring(self):
+        from transactions.models import Category, RecurringIncome, Transaction
+        category = Category.objects.create(
+            user=self.user, name='Nómina', transaction_type='income',
+        )
+        res = self._create()
+        rid = res.data['id']
+        obj = RecurringIncome.objects.get(pk=rid)
+        obj.category = category
+        obj.save(update_fields=['category'])
+        self.client.get(self.url)
+        tx = Transaction.objects.get(user=self.user)
+        self.assertEqual(tx.category_id, category.id)
+
     def test_other_users_recurring_are_isolated(self):
         from transactions.models import RecurringIncome
         RecurringIncome.objects.create(
@@ -290,3 +304,49 @@ class TransactionValidationTests(APITestCase):
         }, format='json')
         self.assertEqual(res.status_code, 400)
         self.assertIn('account', res.data)
+
+    def test_create_income_with_recurring_frequency_in_one_step(self):
+        from datetime import date
+        from decimal import Decimal
+        from django.utils import timezone
+        from transactions.models import RecurringIncome, Transaction
+        from transactions.recurring import next_occurrence
+        income_cat = self.user.categories.create(name='Nómina', transaction_type='income')
+        payload = {
+            **self.base,
+            'transaction_type': 'income',
+            'category': income_cat.id,
+            'description': 'Nómina quincenal',
+            'amount': '350.00',
+            'date': timezone.now().isoformat(),
+            'recurring_frequency': 'monthly',
+        }
+        res = self.client.post('/api/transactions/transactions/', payload, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(Transaction.objects.filter(user=self.user).count(), 1)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, Decimal('450'))
+        recurring = RecurringIncome.objects.get(user=self.user)
+        self.assertEqual(recurring.name, 'Nómina quincenal')
+        self.assertEqual(recurring.account_id, self.account.id)
+        self.assertEqual(recurring.category_id, income_cat.id)
+        self.assertEqual(recurring.amount, Decimal('350'))
+        self.assertEqual(recurring.currency, 'USD')
+        self.assertEqual(recurring.frequency, 'monthly')
+        self.assertEqual(recurring.next_date, next_occurrence(timezone.localdate(), 'monthly'))
+        self.assertEqual(recurring.status, 'active')
+
+    def test_expense_or_invalid_frequency_cannot_be_recurring(self):
+        res = self.client.post('/api/transactions/transactions/', {
+            **self.base, 'recurring_frequency': 'monthly',
+        }, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('recurring_frequency', res.data)
+
+        income_cat = self.user.categories.create(name='Bono', transaction_type='income')
+        bad = self.client.post('/api/transactions/transactions/', {
+            **self.base, 'transaction_type': 'income', 'category': income_cat.id,
+            'recurring_frequency': 'hourly',
+        }, format='json')
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn('recurring_frequency', bad.data)

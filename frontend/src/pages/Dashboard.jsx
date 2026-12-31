@@ -470,7 +470,7 @@ export default function Dashboard() {
         </div>
       )}
 
-      <div className="lb-grid">
+      <div className="lb-grid app-dash-grid">
         <section className="lb-panel lb-hero lb-col-8" aria-labelledby="dash-hero-title">
           <div className="lb-hero__top">
             <div>
@@ -582,31 +582,12 @@ export default function Dashboard() {
           </div>
         </section>
 
-        <section className="lb-col-4" aria-labelledby="dash-upcoming-title">
+        <section className="lb-col-4" aria-labelledby="dash-category-title">
           <div className="lb-sec">
-            <h2 id="dash-upcoming-title">Próximos vencimientos</h2>
-            <Badge tone={upcoming.length ? 'amber' : 'emerald'}>{upcoming.length} próximos</Badge>
+            <h2 id="dash-category-title">Gastos por categoría</h2>
+            <Badge tone="amber">{activeCatMonth === 'all' ? 'Todos los meses' : categoryPeriodLabel}</Badge>
           </div>
-          <div className="lb-panel app-upcoming-list">
-            {upcoming.length > 0 ? (
-              <>
-                {upcomingRows(5)}
-                {upcoming.length > 5 && (
-                  <Link to="/calendar" className="lb-btn lb-btn--sm app-upcoming-more">
-                    <span className="lb-btn__label">
-                      Ver todos los vencimientos <ArrowRight size={14} aria-hidden="true" />
-                    </span>
-                  </Link>
-                )}
-              </>
-            ) : (
-              <EmptyState
-                icon={BellRing}
-                title="Todo al día"
-                text="No hay vencimientos próximos. Añade servicios para verlos aquí."
-              />
-            )}
-          </div>
+          {categoryPanel}
         </section>
 
         <section className="lb-col-8" aria-labelledby="dash-recent-title">
@@ -644,21 +625,39 @@ export default function Dashboard() {
           </div>
         </section>
 
-        <div className="lb-col-4 app-dash-side">
-          <section aria-labelledby="dash-balances-title">
-            <div className="lb-sec">
-              <h2 id="dash-balances-title">Balances por moneda</h2>
-            </div>
-            <div className="lb-panel">{balancesBlock}</div>
-          </section>
-          <section aria-labelledby="dash-category-title">
-            <div className="lb-sec">
-              <h2 id="dash-category-title">Gastos por categoría</h2>
-              <Badge tone="amber">{activeCatMonth === 'all' ? 'Todos los meses' : categoryPeriodLabel}</Badge>
-            </div>
-            {categoryPanel}
-          </section>
-        </div>
+        <section className="lb-col-4" aria-labelledby="dash-upcoming-title">
+          <div className="lb-sec">
+            <h2 id="dash-upcoming-title">Próximos vencimientos</h2>
+            <Badge tone={upcoming.length ? 'amber' : 'emerald'}>{upcoming.length} próximos</Badge>
+          </div>
+          <div className="lb-panel app-upcoming-list">
+            {upcoming.length > 0 ? (
+              <>
+                {upcomingRows(4)}
+                {upcoming.length > 4 && (
+                  <Link to="/calendar" className="lb-btn lb-btn--sm app-upcoming-more">
+                    <span className="lb-btn__label">
+                      Ver todos los vencimientos <ArrowRight size={14} aria-hidden="true" />
+                    </span>
+                  </Link>
+                )}
+              </>
+            ) : (
+              <EmptyState
+                icon={BellRing}
+                title="Todo al día"
+                text="No hay vencimientos próximos. Añade servicios para verlos aquí."
+              />
+            )}
+          </div>
+        </section>
+
+        <section className="lb-col-12 app-dash-balances" aria-labelledby="dash-balances-title">
+          <div className="lb-sec">
+            <h2 id="dash-balances-title">Balances por moneda</h2>
+          </div>
+          <div className="lb-panel">{balancesBlock}</div>
+        </section>
       </div>
     </div>
   );

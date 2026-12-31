@@ -207,6 +207,33 @@ export default function Layout() {
     if (dialog?.open) dialog.close();
   };
 
+  // La gota de la tabbar se puede arrastrar: al pasar por otra pestaña o al
+  // soltar, navega a esa sección (y al soltar sobre «Más» abre la hoja).
+  useEffect(() => {
+    if (!isMobile) return undefined;
+    const root = rootRef.current;
+    if (!root) return undefined;
+    const onTabChange = (event) => {
+      const target = event.target;
+      if (!(target instanceof Element) || !target.classList.contains('lb-tabbar')) return;
+      const source = event.detail?.source;
+      if (source !== 'drag' && source !== 'release') return;
+      const idx = event.detail?.index;
+      if (typeof idx !== 'number') return;
+      if (idx >= mobileTabs.length) {
+        if (source === 'release') root.querySelector('[data-lb-open="more"]')?.click();
+        return;
+      }
+      const tab = mobileTabs[idx];
+      if (!tab || pathRef.current === tab.path) return;
+      lastNavRef.current = 'tab';
+      prefetchPage(tab.path);
+      navigate(tab.path);
+    };
+    root.addEventListener('lb:change', onTabChange);
+    return () => root.removeEventListener('lb:change', onTabChange);
+  }, [isMobile, navigate]);
+
   const privacyLabel = hideAmounts ? 'Mostrar montos' : 'Ocultar montos';
   const moreActive = !mobileTabs.some((tab) => isActive(location.pathname, tab.path));
 

@@ -142,40 +142,66 @@
       drop.style.setProperty("--r", `${bar.clientWidth - left - width}px`);
     };
     const place = () => put(items[index].offsetLeft, items[index].offsetWidth);
-    const select = (next) => {
+    const select = (next, { snap = true, source = "click" } = {}) => {
       const changed = next !== index;
       bar.dataset.dir = next > index ? "right" : next < index ? "left" : "";
       index = next;
       items.forEach((it, i) => i === index ? it.setAttribute("aria-current", "page") : it.removeAttribute("aria-current"));
-      place();
+      if (snap) place();
       if (changed) bar.dispatchEvent(new CustomEvent("lb:change", {
-        bubbles: true, detail: { index, value: items[index].dataset.value },
+        bubbles: true, detail: { index, value: items[index].dataset.value, source },
       }));
     };
-    items.forEach((it, i) => { it.type = "button"; it.addEventListener("click", () => select(i)); });
+    items.forEach((it, i) => {
+      it.type = "button";
+      it.addEventListener("click", () => select(i, { source: "click" }));
+    });
 
-    let startX = null, held = false;
+    let startX = null, held = false, suppressClick = false;
     const xIn = (e) => e.clientX - bar.getBoundingClientRect().left - bar.clientLeft;
-    bar.addEventListener("pointerdown", (e) => { startX = e.clientX; });
+    const nearestIndex = (x) => {
+      let best = 0, bestDist = Infinity;
+      items.forEach((it, i) => {
+        const dist = Math.abs(it.offsetLeft + it.offsetWidth / 2 - x);
+        if (dist < bestDist) { bestDist = dist; best = i; }
+      });
+      return best;
+    };
+    bar.addEventListener("click", (e) => {
+      if (!suppressClick) return;
+      suppressClick = false;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+    bar.addEventListener("pointerdown", (e) => { startX = e.clientX; suppressClick = false; });
     bar.addEventListener("pointermove", (e) => {
       if (startX === null) return;
       if (!held && Math.abs(e.clientX - startX) < 8) return;
       if (!held) { held = true; bar.setPointerCapture(e.pointerId); bar.classList.add("is-held"); }
       const w = items[0].offsetWidth;
-      put(Math.max(items[0].offsetLeft, Math.min(xIn(e) - w / 2, items.at(-1).offsetLeft)), w);
+      const x = xIn(e);
+      put(Math.max(items[0].offsetLeft, Math.min(x - w / 2, items.at(-1).offsetLeft)), w);
+      // Al arrastrar sobre otra pestaña se cambia de sección en vivo
+      // (el último botón, «Más», se abre al soltar para no cortar el gesto).
+      const idx = nearestIndex(x);
+      if (idx !== index && idx < items.length - 1) {
+        select(idx, { snap: false, source: "drag" });
+      }
     });
     const end = (e) => {
       startX = null;
       if (!held) return;
       held = false;
       bar.classList.remove("is-held");
-      const x = xIn(e);
-      const centers = items.map((it) => Math.abs(it.offsetLeft + it.offsetWidth / 2 - x));
-      select(centers.indexOf(Math.min(...centers)));
+      select(nearestIndex(xIn(e)), { source: "release" });
+      // Se marca después de select() para que el clic programático en «Más»
+      // (cuando se suelta ahí) no se confunda con el clic residual del arrastre.
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 80);
     };
     bar.addEventListener("pointerup", end);
     bar.addEventListener("pointercancel", end);
-    select(index);
+    select(index, { snap: true, source: "init" });
     new ResizeObserver(() => { bar.dataset.dir = ""; place(); }).observe(bar);
     document.fonts?.ready.then(place);
   }

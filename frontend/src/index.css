@@ -964,7 +964,7 @@ img, svg { max-width: 100%; }
   box-shadow: 4px 4px 0 var(--lb-pink);
   font-size: .84rem; font-weight: 700;
 }
-.auth h1 {
+.auth__copy h1 {
   font-size: clamp(2.9rem, 4.2vw + .6rem, 4.6rem);
   font-weight: 600;
   line-height: 1.02;
@@ -2247,4 +2247,129 @@ a.lb-btn, a.lb-act, a.lb-quick, a.lb-action, a.lb-tile, .lb-link, .app-mobile-br
 .split-recurring-row .split-amount-strong { white-space: nowrap; }
 @media (max-width: 699px) {
   .split-recurring-row .row-actions { margin-left: auto; }
+}
+
+/* ==========================================================================
+   Login / registro: composición de escritorio
+   ========================================================================== */
+/* En móvil el hero está oculto: conservamos el título grande de Clerk. */
+@media (max-width: 999px) {
+  .auth .cl-headerTitle {
+    font-size: 2.9rem;
+    line-height: 1.02;
+    letter-spacing: -0.035em;
+    font-weight: 600;
+  }
+}
+
+@media (min-width: 1000px) {
+  .auth__grid {
+    grid-template-columns: minmax(0, 1fr) minmax(430px, 500px);
+    min-height: 0;
+  }
+
+  .auth__hero {
+    gap: clamp(16px, 3vh, 28px);
+    padding: clamp(28px, 4vh, 44px) clamp(40px, 4.5vw, 64px);
+    min-width: 0;
+  }
+
+  .auth-brand { font-size: 1.3rem; }
+  .auth-brand .brand-mark { width: 44px; height: 35px; }
+
+  .auth__copy {
+    gap: 14px;
+    max-width: 34rem;
+  }
+
+  .auth__copy h1 {
+    font-size: clamp(3rem, 3.4vw + .4rem, 4rem);
+    line-height: 1.02;
+  }
+
+  .auth__kicker {
+    padding: 6px 14px;
+    font-size: .78rem;
+    box-shadow: 3px 3px 0 var(--lb-pink);
+  }
+
+  .auth__lead {
+    max-width: 30rem;
+    font-size: .95rem;
+    line-height: 1.55;
+  }
+
+  .auth__pills { gap: 6px; }
+  .auth__pills .lb-tag { padding: 4px 10px; font-size: .76rem; }
+
+  .auth__preview {
+    width: min(22rem, 100%);
+    padding: 14px 16px;
+  }
+  .auth__preview-amount {
+    margin: 2px 0 6px;
+    font-size: 1.65rem;
+  }
+  .auth__preview .lb-row { padding: 7px 0; }
+
+  .auth__panel {
+    gap: 12px;
+    padding: 28px 24px 24px;
+  }
+
+  .auth__form { max-width: 420px; }
+  .auth__features { display: none; }
+  .auth__foot { max-width: 26rem; margin: 0; line-height: 1.5; }
+
+  .auth__theme { top: 20px; right: 24px; }
+
+  .auth__prism::before {
+    width: 430px;
+    height: 430px;
+    right: -150px;
+    top: -150px;
+    opacity: .55;
+  }
+  .auth__prism::after {
+    left: -170px;
+    bottom: -220px;
+    opacity: .32;
+  }
+}
+
+/* Escritorio ancho: hero en dos columnas (texto + tarjeta de balance) */
+@media (min-width: 1360px) {
+  .auth__grid {
+    grid-template-columns: minmax(0, 1fr) minmax(430px, 480px);
+  }
+
+  .auth__hero {
+    display: grid;
+    grid-template-columns: minmax(0, 32rem) minmax(280px, 22rem);
+    grid-template-rows: auto 1fr;
+    align-items: center;
+    align-content: start;
+    justify-content: start;
+    column-gap: clamp(28px, 3vw, 40px);
+    row-gap: 20px;
+    padding-top: 32px;
+    padding-bottom: 32px;
+  }
+
+  .auth-brand {
+    grid-column: 1 / -1;
+    align-self: start;
+  }
+
+  .auth__copy {
+    align-self: center;
+    max-width: none;
+  }
+
+  .auth__preview {
+    align-self: center;
+    justify-self: stretch;
+    width: 100%;
+    max-width: none;
+  }
 }

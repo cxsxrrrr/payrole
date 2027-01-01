@@ -181,6 +181,20 @@ def send_telegram_test(user):
     return 'provider_error', 'Telegram devolvió un error. Intenta de nuevo.'
 
 
+def send_telegram_html(user, html_text):
+    """Envía un mensaje HTML al chat de Telegram enlazado del usuario (si tiene)."""
+    chat_id = getattr(user, 'telegram_chat_id', None)
+    if not chat_id or not get_bot_token():
+        return False
+    data = telegram_api('sendMessage', {
+        'chat_id': chat_id,
+        'text': html_text,
+        'parse_mode': 'HTML',
+        'disable_web_page_preview': True,
+    })
+    return bool(data.get('ok'))
+
+
 def _send(chat_id, text, reply_markup=None):
     payload = {'chat_id': chat_id, 'text': text, 'parse_mode': 'HTML', 'disable_web_page_preview': True}
     if reply_markup is not None:

@@ -7,8 +7,8 @@ from accounts.models import Account, User
 from accounts.services import resolve_user_by_email
 
 from .models import (
-    ExpenseShare, GroupMember, Notification, SplitExpense, SplitGroup,
-    SplitInvitation, SplitSettlement,
+    ExpenseShare, GroupMember, Notification, RecurringSplitExpense,
+    SplitExpense, SplitGroup, SplitInvitation, SplitSettlement,
 )
 from .services import (
     compute_shares, create_settlement_transaction, invite_member_account,
@@ -233,12 +233,19 @@ class SplitExpenseSerializer(serializers.ModelSerializer):
     splits = SplitShareInputSerializer(many=True, write_only=True, required=False)
     group = serializers.PrimaryKeyRelatedField(queryset=SplitGroup.objects.all())
     paid_by = serializers.PrimaryKeyRelatedField(queryset=GroupMember.objects.all())
+    recurring_frequency = serializers.ChoiceField(
+        choices=RecurringSplitExpense.FREQUENCY_CHOICES,
+        required=False,
+        write_only=True,
+        allow_null=True,
+    )
 
     class Meta:
         model = SplitExpense
         fields = [
             'id', 'group', 'description', 'amount', 'currency', 'paid_by', 'paid_by_name',
             'date', 'split_method', 'notes', 'shares', 'splits', 'created_at',
+            'recurring_frequency',
         ]
         read_only_fields = ['id', 'currency', 'paid_by_name', 'shares', 'created_at']
         extra_kwargs = {'notes': {'required': False, 'allow_blank': True}}
@@ -251,6 +258,10 @@ class SplitExpenseSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         request = self.context.get('request')
+        if attrs.get('recurring_frequency') and self.instance is not None:
+            raise serializers.ValidationError({
+                'recurring_frequency': 'Solo se puede configurar al crear el gasto.',
+            })
         group = attrs.get('group') or (self.instance.group if self.instance else None)
         if group is None:
             raise serializers.ValidationError({'group': 'El grupo es obligatorio.'})
@@ -288,6 +299,13 @@ class SplitExpenseSerializer(serializers.ModelSerializer):
         except (ValueError, ArithmeticError) as exc:
             raise serializers.ValidationError({'splits': str(exc)})
         attrs['_computed_shares'] = computed
+        attrs['_recurring_splits'] = [
+            {
+                'member': item['member'],
+                'value': str(item.get('value', Decimal('1'))),
+            }
+            for item in splits
+        ]
         return attrs
 
     def _create_shares(self, expense, shares):
@@ -303,6 +321,8 @@ class SplitExpenseSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         shares = validated_data.pop('_computed_shares', [])
+        recurring_splits = validated_data.pop('_recurring_splits', None)
+        recurring_frequency = validated_data.pop('recurring_frequency', None)
         validated_data.pop('splits', None)
         user = validated_data.pop('created_by', None) or self.context['request'].user
         group = validated_data['group']
@@ -310,6 +330,27 @@ class SplitExpenseSerializer(serializers.ModelSerializer):
         with transaction.atomic():
             expense = SplitExpense.objects.create(created_by=user, **validated_data)
             self._create_shares(expense, shares)
+            if recurring_frequency and recurring_splits:
+                from transactions.recurring import next_occurrence
+                from django.utils import timezone as dj_timezone
+                expense_date = expense.date
+                if dj_timezone.is_aware(expense_date):
+                    expense_date = dj_timezone.localtime(expense_date).date()
+                else:
+                    expense_date = expense_date.date()
+                base = max(expense_date, dj_timezone.localdate())
+                RecurringSplitExpense.objects.create(
+                    group=group,
+                    description=expense.description,
+                    amount=expense.amount,
+                    paid_by=expense.paid_by,
+                    split_method=expense.split_method,
+                    splits=recurring_splits,
+                    notes=expense.notes,
+                    frequency=recurring_frequency,
+                    next_date=next_occurrence(base, recurring_frequency),
+                    created_by=user,
+                )
         return expense
 
     def update(self, instance, validated_data):
@@ -325,6 +366,103 @@ class SplitExpenseSerializer(serializers.ModelSerializer):
                 instance.shares.all().delete()
                 self._create_shares(instance, shares)
         return instance
+
+
+class RecurringSplitExpenseSerializer(serializers.ModelSerializer):
+    paid_by_name = serializers.CharField(source='paid_by.name', read_only=True)
+    group_name = serializers.CharField(source='group.name', read_only=True)
+    currency = serializers.SerializerMethodField()
+
+    class Meta:
+        model = RecurringSplitExpense
+        fields = [
+            'id', 'group', 'group_name', 'description', 'amount', 'currency',
+            'paid_by', 'paid_by_name', 'split_method', 'notes', 'splits',
+            'frequency', 'next_date', 'status', 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['id', 'group_name', 'currency', 'paid_by_name', 'created_at', 'updated_at']
+        extra_kwargs = {'notes': {'required': False, 'allow_blank': True}}
+
+    def get_currency(self, obj):
+        return obj.group.currency
+
+    def validate_description(self, value):
+        value = (value or '').strip()
+        if not value:
+            raise serializers.ValidationError('La descripción es obligatoria.')
+        return value
+
+    def validate_amount(self, value):
+        if value is None or value <= 0:
+            raise serializers.ValidationError('El monto debe ser mayor que cero.')
+        return value
+
+    def _validate_splits_payload(self, splits, group, amount, method):
+        if not isinstance(splits, list) or not splits:
+            raise serializers.ValidationError({'splits': 'Indica cómo se reparte el gasto.'})
+        normalized = []
+        member_ids = []
+        for item in splits:
+            if not isinstance(item, dict):
+                raise serializers.ValidationError({'splits': 'Reparto inválido.'})
+            try:
+                member_id = int(item.get('member'))
+            except (TypeError, ValueError):
+                raise serializers.ValidationError({'splits': 'Miembro inválido en el reparto.'})
+            member_ids.append(member_id)
+            value = item.get('value', '1')
+            if value in (None, ''):
+                value = '1'
+            normalized.append({'member': member_id, 'value': str(value)})
+        if len(set(member_ids)) != len(member_ids):
+            raise serializers.ValidationError({'splits': 'Hay miembros repetidos en el reparto.'})
+        members = {m.id: m for m in group.members.filter(id__in=member_ids)}
+        if len(members) != len(member_ids):
+            raise serializers.ValidationError({'splits': 'Algún participante no pertenece al grupo.'})
+        entries = [
+            (members[item['member']], Decimal(str(item['value'])))
+            for item in normalized
+        ]
+        try:
+            compute_shares(amount, method, entries)
+        except (ValueError, ArithmeticError) as exc:
+            raise serializers.ValidationError({'splits': str(exc)})
+        return normalized
+
+    def validate(self, attrs):
+        request = self.context.get('request')
+        group = attrs.get('group') or (self.instance.group if self.instance else None)
+        if group is None:
+            raise serializers.ValidationError({'group': 'El grupo es obligatorio.'})
+        if request is not None and not user_in_group(group, request.user):
+            raise serializers.ValidationError({'group': 'No perteneces a este grupo.'})
+        if self.instance is not None and 'group' in attrs and attrs['group'].pk != self.instance.group_id:
+            raise serializers.ValidationError({'group': 'No se puede cambiar el grupo de un gasto recurrente.'})
+        paid_by = attrs.get('paid_by') or (self.instance.paid_by if self.instance else None)
+        if paid_by is None or paid_by.group_id != group.id:
+            raise serializers.ValidationError({'paid_by': 'El miembro que pagó no pertenece al grupo.'})
+        amount = attrs.get('amount', self.instance.amount if self.instance else None)
+        method = attrs.get('split_method', self.instance.split_method if self.instance else 'equal')
+        if 'splits' in attrs:
+            attrs['splits'] = self._validate_splits_payload(attrs['splits'], group, amount, method)
+        elif self.instance is not None and ('amount' in attrs or 'split_method' in attrs):
+            members = {m.id: m for m in group.members.all()}
+            entries = []
+            for item in (self.instance.splits or []):
+                try:
+                    member = members.get(int(item.get('member')))
+                except (TypeError, ValueError):
+                    member = None
+                if member is not None:
+                    value = item.get('value', '1')
+                    entries.append((member, Decimal(str(value if value not in (None, '') else '1'))))
+            try:
+                compute_shares(amount, method, entries)
+            except (ValueError, ArithmeticError) as exc:
+                raise serializers.ValidationError({'amount': 'El reparto actual no es válido para el nuevo monto o método: ' + str(exc)})
+        elif self.instance is None:
+            raise serializers.ValidationError({'splits': 'Indica cómo se reparte el gasto.'})
+        return attrs
 
 
 class SplitSettlementSerializer(serializers.ModelSerializer):

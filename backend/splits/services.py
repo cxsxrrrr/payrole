@@ -1,14 +1,17 @@
+from datetime import datetime, time
 from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 
+from django.db import transaction
 from django.db.models import Count, DecimalField, Q, Sum
 from django.db.models.functions import Coalesce
+from django.utils import timezone
 
 from accounts.models import User
 from accounts.services import resolve_user_by_email
 
 from .models import (
-    ExpenseShare, GroupMember, Notification, SplitExpense, SplitGroup,
-    SplitInvitation, SplitSettlement,
+    ExpenseShare, GroupMember, Notification, RecurringSplitExpense,
+    SplitExpense, SplitGroup, SplitInvitation, SplitSettlement,
 )
 
 TWOPLACES = Decimal('0.01')
@@ -541,3 +544,136 @@ def delete_split_settlement(settlement):
         settlement.save(update_fields=['transaction'])
         tx.delete()
     settlement.delete()
+
+
+# ─────────────────────────── Gastos recurrentes ───────────────────────────
+
+def create_split_expense_from_recurring(recurring, occurrence_date):
+    """Crea el gasto compartido de una ocurrencia y lo acumula en el grupo."""
+    members = {m.id: m for m in recurring.group.members.all()}
+    entries = []
+    for item in (recurring.splits or []):
+        try:
+            member_id = int(item.get('member'))
+        except (TypeError, ValueError):
+            continue
+        member = members.get(member_id)
+        if member is None:
+            continue
+        value = item.get('value', '1')
+        entries.append((member, Decimal(str(value if value not in (None, '') else '1'))))
+    if not entries:
+        return None
+    computed = compute_shares(recurring.amount, recurring.split_method, entries)
+    when = timezone.make_aware(datetime.combine(occurrence_date, time(12, 0)))
+    with transaction.atomic():
+        expense = SplitExpense.objects.create(
+            group=recurring.group,
+            description=recurring.description,
+            amount=recurring.amount,
+            currency=recurring.group.currency,
+            paid_by=recurring.paid_by,
+            date=when,
+            split_method=recurring.split_method,
+            notes=recurring.notes,
+            created_by=recurring.created_by,
+        )
+        ExpenseShare.objects.bulk_create([
+            ExpenseShare(
+                expense=expense,
+                member=item['member'],
+                amount=item['amount'],
+                weight=item['weight'],
+            )
+            for item in computed
+        ])
+    return expense
+
+
+def process_due_recurring_split_expenses(user=None, group=None, today=None):
+    """Genera los gastos compartidos recurrentes vencidos (idempotente).
+
+    Cada ocurrencia se registra como un SplitExpense nuevo, por lo que los
+    gastos y saldos del grupo se van acumulando. Devuelve cuántos creó.
+    """
+    from transactions.recurring import next_occurrence
+
+    today = today or timezone.localdate()
+    queryset = RecurringSplitExpense.objects.filter(status='active', next_date__lte=today)
+    if group is not None:
+        queryset = queryset.filter(group=group)
+    elif user is not None:
+        queryset = queryset.filter(group__in=visible_groups(user))
+    candidate_ids = list(queryset.values_list('pk', flat=True))
+    if not candidate_ids:
+        return 0
+
+    created = 0
+    for pk in candidate_ids:
+        new_expenses = []
+        with transaction.atomic():
+            recurring = (
+                RecurringSplitExpense.objects.select_for_update()
+                .select_related('group', 'paid_by', 'created_by')
+                .filter(pk=pk, status='active')
+                .first()
+            )
+            if recurring is None or recurring.next_date > today:
+                continue
+            occurrences = 0
+            while recurring.next_date <= today and occurrences < 24 and created < 500:
+                try:
+                    expense = create_split_expense_from_recurring(recurring, recurring.next_date)
+                except (ValueError, ArithmeticError):
+                    break
+                if expense is None:
+                    break
+                new_expenses.append(expense)
+                recurring.next_date = next_occurrence(recurring.next_date, recurring.frequency)
+                occurrences += 1
+                created += 1
+            if occurrences:
+                recurring.save(update_fields=['next_date', 'updated_at'])
+        for expense in new_expenses:
+            notify_split_expense_debtors(expense)
+        if created >= 500:
+            break
+    return created
+
+
+def notify_split_expense_debtors(expense):
+    """Crea notificaciones en la app y por Telegram a los miembros que deben pagar."""
+    from html import escape
+
+    from reminders.telegram import send_telegram_html
+
+    group = expense.group
+    payer = expense.paid_by
+    shares = list(expense.shares.select_related('member__user').all())
+    for share in shares:
+        member = share.member
+        user = member.user
+        if user is None or member.id == expense.paid_by_id:
+            continue
+        amount = Decimal(share.amount or 0).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+        if amount <= 0:
+            continue
+        amount_plain = f'{amount:,.2f}'
+        message = (
+            f'{payer.name} registró "{expense.description}" en el grupo "{group.name}". '
+            f'Te corresponde pagar {expense.currency} {amount_plain}.'
+        )
+        Notification.objects.create(
+            user=user,
+            kind='split_expense',
+            title='Tienes un gasto compartido por pagar',
+            message=message[:400],
+        )
+        html_text = (
+            '💸 <b>Gasto compartido en Payrole</b>\n'
+            f'<b>{escape(group.name)}</b> · {escape(expense.description)}\n'
+            f'Pagó: {escape(payer.name)}\n'
+            f'Tu parte: <b>-({escape(expense.currency)} {amount_plain})</b>\n'
+            'Entra a Payrole → Compartidos para revisar y registrar tu pago.'
+        )
+        send_telegram_html(user, html_text)

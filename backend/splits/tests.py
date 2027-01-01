@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db import connection
@@ -350,7 +351,8 @@ class SplitApiTests(APITestCase):
         with CaptureQueriesContext(connection) as queries:
             res = self.client.get(reverse('split-group-detail', args=[group.id]), format='json')
         self.assertEqual(res.status_code, 200)
-        self.assertLessEqual(len(queries), 15, [q['sql'] for q in queries])
+        # 16 = consultas constantes del detalle + 1 de gastos compartidos recurrentes
+        self.assertLessEqual(len(queries), 16, [q['sql'] for q in queries])
 
         with CaptureQueriesContext(connection) as queries:
             res = self.client.get(reverse('split-group-summary'), format='json')
@@ -362,7 +364,8 @@ class SplitApiTests(APITestCase):
         with CaptureQueriesContext(connection) as queries:
             res = self.client.get(reverse('split-group-list'), format='json')
         self.assertEqual(res.status_code, 200)
-        self.assertLessEqual(len(queries), 8, [q['sql'] for q in queries])
+        # 9 = consultas constantes del listado + 1 de gastos compartidos recurrentes
+        self.assertLessEqual(len(queries), 9, [q['sql'] for q in queries])
 
 
 class SplitInvitationTests(APITestCase):
@@ -747,3 +750,139 @@ class SplitInvitationTests(APITestCase):
             self.owner_client.delete(f'/api/splits/groups/{self.group_id}/members/{my_member["id"]}/').status_code, 204,
         )
         self.assertEqual(self.stranger_client.get(reverse('split-group-list'), format='json').data['count'], 0)
+
+
+@override_settings(TELEGRAM_BOT_TOKEN='123456:TEST')
+class SplitRecurringAndNotificationTests(APITestCase):
+    def setUp(self):
+        from accounts.models import Account
+        from splits.models import GroupMember, SplitGroup
+        self.user = User.objects.create_user(
+            username='splitrec', email='splitrec@test.com', password='S3gura#123', first_name='Carlos'
+        )
+        self.other = User.objects.create_user(
+            username='splitana', email='splitana@test.com', password='S3gura#123', first_name='Ana'
+        )
+        self.other.telegram_chat_id = 348742582
+        self.other.save(update_fields=['telegram_chat_id'])
+        self.account = Account.objects.create(
+            user=self.user, name='Banco', account_type='bank', currency='USD',
+            balance=Decimal('1000'), is_default=True,
+        )
+        self.other_account = Account.objects.create(
+            user=self.other, name='Banco Ana', account_type='bank', currency='USD',
+            balance=Decimal('500'), is_default=True,
+        )
+        self.group = SplitGroup.objects.create(user=self.user, name='Casa', currency='USD')
+        self.me = GroupMember.objects.create(
+            group=self.group, name='Carlos', is_self=True, user=self.user,
+        )
+        self.ana = GroupMember.objects.create(
+            group=self.group, name='Ana', user=self.other, email='splitana@test.com',
+        )
+        self.client.force_authenticate(user=self.user)
+        self.today = timezone.localdate()
+
+    def _payload(self, **overrides):
+        from django.utils import timezone as tz
+        payload = {
+            'group': self.group.id,
+            'description': 'Alquiler',
+            'amount': '100.00',
+            'paid_by': self.me.id,
+            'split_method': 'equal',
+            'splits': [{'member': self.me.id}, {'member': self.ana.id}],
+            'date': tz.now().isoformat(),
+            'notes': '',
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_create_expense_with_recurring_notifies_debtor(self):
+        from splits.models import Notification, RecurringSplitExpense
+        from transactions.recurring import next_occurrence
+        with mock.patch('reminders.telegram.telegram_api', return_value={'ok': True}) as tg:
+            res = self.client.post('/api/splits/expenses/', self._payload(
+                recurring_frequency='monthly',
+            ), format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+
+        recurring = RecurringSplitExpense.objects.get(group=self.group)
+        self.assertEqual(recurring.frequency, 'monthly')
+        self.assertEqual(recurring.next_date, next_occurrence(self.today, 'monthly'))
+        self.assertEqual(recurring.created_by_id, self.user.id)
+
+        detail = self.client.get(f'/api/splits/groups/{self.group.id}/', format='json').data
+        by_name = {m['name']: m['balance'] for m in detail['summary']['members']}
+        self.assertEqual(by_name['Carlos'], 50.0)
+        self.assertEqual(by_name['Ana'], -50.0)
+
+        note = Notification.objects.get(user=self.other)
+        self.assertEqual(note.kind, 'split_expense')
+        self.assertIn('Carlos', note.message)
+        self.assertIn('USD 50.00', note.message)
+        self.assertEqual(Notification.objects.filter(user=self.user, kind='split_expense').count(), 0)
+        self.assertTrue(tg.called)
+        sent_text = tg.call_args.args[1]['text']
+        self.assertIn('-(USD 50.00)', sent_text)
+        self.assertEqual(tg.call_args.args[1]['chat_id'], 348742582)
+
+    def test_due_recurring_accumulates_in_group_and_account(self):
+        from splits.models import Notification, RecurringSplitExpense, SplitExpense
+        from splits.services import process_due_recurring_split_expenses
+        old_date = self.today - timedelta(days=45)
+        recurring = RecurringSplitExpense.objects.create(
+            group=self.group, description='Internet', amount=Decimal('100'),
+            paid_by=self.me, split_method='equal',
+            splits=[{'member': self.me.id, 'value': '1'}, {'member': self.ana.id, 'value': '1'}],
+            frequency='monthly', next_date=old_date, created_by=self.user,
+        )
+        with mock.patch('reminders.telegram.telegram_api', return_value={'ok': True}):
+            first = process_due_recurring_split_expenses(group=self.group, today=self.today)
+            second = process_due_recurring_split_expenses(group=self.group, today=self.today)
+        self.assertEqual(first, 2)
+        self.assertEqual(second, 0)
+        self.assertEqual(SplitExpense.objects.filter(group=self.group).count(), 2)
+        self.assertEqual(Notification.objects.filter(user=self.other, kind='split_expense').count(), 2)
+        recurring.refresh_from_db()
+        self.assertGreater(recurring.next_date, self.today)
+        detail = self.client.get(f'/api/splits/groups/{self.group.id}/', format='json').data
+        by_name = {m['name']: m['balance'] for m in detail['summary']['members']}
+        self.assertEqual(detail['summary']['total_spent'], 200.0)
+        self.assertEqual(by_name['Carlos'], 100.0)
+        self.assertEqual(by_name['Ana'], -100.0)
+
+    def test_delete_expense_and_settlement_clears_balance(self):
+        from splits.models import ExpenseShare
+        res = self.client.post('/api/splits/expenses/', self._payload(), format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        expense_id = res.data['id']
+        deleted = self.client.delete(f'/api/splits/expenses/{expense_id}/')
+        self.assertEqual(deleted.status_code, 204)
+        self.assertFalse(ExpenseShare.objects.filter(expense_id=expense_id).exists())
+
+        # Gasto nuevo y liquidación desde la cuenta: el saldo negativo desaparece
+        res = self.client.post('/api/splits/expenses/', self._payload(), format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        settle = self.client.post('/api/splits/settlements/', {
+            'group': self.group.id, 'from_member': self.ana.id, 'to_member': self.me.id,
+            'amount': '50.00', 'date': timezone.now().isoformat(), 'notes': '',
+            'account': self.account.id,
+        }, format='json')
+        self.assertEqual(settle.status_code, 201, settle.data)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, Decimal('950'))
+        detail = self.client.get(f'/api/splits/groups/{self.group.id}/', format='json').data
+        by_name = {m['name']: m['balance'] for m in detail['summary']['members']}
+        self.assertEqual(by_name['Ana'], 0.0)
+        self.assertEqual(by_name['Carlos'], 0.0)
+
+    def test_only_linked_debtors_get_notification(self):
+        from splits.models import GroupMember, Notification
+        placeholder = GroupMember.objects.create(group=self.group, name='Luis')
+        res = self.client.post('/api/splits/expenses/', self._payload(
+            splits=[{'member': self.me.id}, {'member': self.ana.id}, {'member': placeholder.id}],
+        ), format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(Notification.objects.filter(kind='split_expense').count(), 1)
+        self.assertTrue(Notification.objects.filter(user=self.other, kind='split_expense').exists())

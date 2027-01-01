@@ -2238,3 +2238,13 @@ a.lb-btn, a.lb-act, a.lb-quick, a.lb-action, a.lb-tile, .lb-link, .app-mobile-br
 .app-recurring-option .checkbox-row { min-height: 32px; }
 .app-recurring-option .app-field__hint { margin: 0; }
 .app-recurring-option b { color: var(--lb-ink); font-weight: 600; }
+
+/* Gastos compartidos recurrentes -------------------------------------------- */
+.split-main { display: grid; gap: 16px; min-width: 0; align-content: start; }
+.split-recurring .entity-card__note { margin: 0 0 10px; white-space: normal; }
+.split-recurring-row { flex-wrap: wrap; gap: 8px 10px; align-items: center; }
+.split-recurring-row .list-row__body { flex: 1 1 160px; min-width: 0; }
+.split-recurring-row .split-amount-strong { white-space: nowrap; }
+@media (max-width: 699px) {
+  .split-recurring-row .row-actions { margin-left: auto; }
+}

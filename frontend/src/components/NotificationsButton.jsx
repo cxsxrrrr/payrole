@@ -16,6 +16,7 @@ function formatDate(iso) {
 
 function kindMeta(kind) {
   if (kind === 'split_invitation') return { icon: HandCoins, tone: 'tile--primary' };
+  if (kind === 'split_expense') return { icon: HandCoins, tone: 'tile--hot' };
   if (kind === 'split_invitation_accepted') return { icon: CheckCircle2, tone: 'tile--mint' };
   if (kind === 'split_invitation_rejected') return { icon: XCircle, tone: 'tile--hot' };
   return { icon: Bell, tone: 'tile--violet' };

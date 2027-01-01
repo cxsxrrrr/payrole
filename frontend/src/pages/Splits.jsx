@@ -7,7 +7,8 @@ import {
 import { useToast } from '../components/toast-context';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import {
-  ArrowLeftRight, ArrowRight, Check, HandCoins, Mail, Pencil, Plus, Receipt, Trash2, UserPlus, X,
+  ArrowLeftRight, ArrowRight, Check, HandCoins, Mail, Pause, Pencil, Play, Plus, Receipt,
+  Repeat, Trash2, UserPlus, X,
 } from 'lucide-react';
 
 const fmt = (v) => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -19,8 +20,53 @@ const METHODS = [
   ['shares', 'Partes (pesos)'],
 ];
 const METHOD_LABEL = Object.fromEntries(METHODS);
+const RECURRING_FREQ_LABEL = {
+  weekly: 'Semanal',
+  biweekly: 'Quincenal',
+  monthly: 'Mensual',
+  yearly: 'Anual',
+};
+const RECURRING_FREQ_UNIT = {
+  weekly: 'semana',
+  biweekly: 'quincena',
+  monthly: 'mes',
+  yearly: 'año',
+};
 const AVATAR_TONES = ['tile--violet', 'tile--mint', 'tile--pink', 'tile--primary'];
 const PAGE_SIZE = 10;
+
+function nextRecurringDate(dateStr, frequency, timeValue = true) {
+  const now = new Date();
+  const chosen = dateStr ? new Date(dateStr) : now;
+  const base = chosen.getTime() > now.getTime() ? chosen : now;
+  const result = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+  if (frequency === 'weekly') {
+    result.setDate(result.getDate() + 7);
+  } else if (frequency === 'biweekly') {
+    result.setDate(result.getDate() + 14);
+  } else if (frequency === 'yearly') {
+    const day = result.getDate();
+    result.setDate(1);
+    result.setFullYear(result.getFullYear() + 1);
+    const max = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate();
+    result.setDate(Math.min(day, max));
+  } else {
+    const day = result.getDate();
+    result.setDate(1);
+    result.setMonth(result.getMonth() + 1);
+    const max = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate();
+    result.setDate(Math.min(day, max));
+  }
+  if (timeValue) result.setHours(12, 0, 0, 0);
+  return result;
+}
+
+const formatShortDate = (value) => {
+  if (!value) return '';
+  const d = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleDateString('es-VE', { day: 'numeric', month: 'short', year: 'numeric' });
+};
 
 const initialOf = (name) => (name || '?').trim().charAt(0).toUpperCase();
 
@@ -35,7 +81,7 @@ const balanceTone = (balance) => (balance > 0.004 ? 'emerald' : balance < -0.004
 
 function balanceLabel(balance, currency) {
   if (balance > 0.004) return `Te deben ${currency} ${fmt(balance)}`;
-  if (balance < -0.004) return `Debes ${currency} ${fmt(-balance)}`;
+  if (balance < -0.004) return `-(${currency} ${fmt(-balance)})`;
   return 'En paz';
 }
 
@@ -502,6 +548,7 @@ function ExpenseForm({ group, expense, onClose, onSave }) {
   const [paidBy, setPaidBy] = useState(String(expense?.paid_by ?? selfMember?.id ?? members[0]?.id ?? ''));
   const [method, setMethod] = useState(expense?.split_method || 'equal');
   const [notes, setNotes] = useState(expense?.notes || '');
+  const [recurringFrequency, setRecurringFrequency] = useState('');
   const [checked, setChecked] = useState(() => {
     if (expense && expense.split_method === 'equal') {
       return Object.fromEntries(expense.shares.map((s) => [s.member, true]));
@@ -638,6 +685,7 @@ function ExpenseForm({ group, expense, onClose, onSave }) {
         split_method: method,
         notes: notes.trim(),
         splits,
+        ...(!editing && recurringFrequency ? { recurring_frequency: recurringFrequency } : {}),
       });
     } catch (err) {
       setError(errorMessage(err));
@@ -748,10 +796,153 @@ function ExpenseForm({ group, expense, onClose, onSave }) {
         <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="ej. incluye propina" maxLength={255} />
       </Field>
 
+      {!editing && (
+        <div className="app-recurring-option">
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={Boolean(recurringFrequency)}
+              onChange={(e) => setRecurringFrequency(e.target.checked ? 'monthly' : '')}
+            />
+            Repetir este gasto automáticamente
+          </label>
+          {recurringFrequency && (
+            <>
+              <Field label="Frecuencia">
+                <Select
+                  value={recurringFrequency}
+                  onChange={(e) => setRecurringFrequency(e.target.value)}
+                >
+                  <option value="weekly">Semanal</option>
+                  <option value="biweekly">Quincenal</option>
+                  <option value="monthly">Mensual</option>
+                  <option value="yearly">Anual</option>
+                </Select>
+              </Field>
+              <p className="app-field__hint">
+                Se registrará solo cada {RECURRING_FREQ_UNIT[recurringFrequency]} y se irá acumulando
+                en los saldos del grupo. Próximo:{' '}
+                <b>
+                  {nextRecurringDate(date, recurringFrequency).toLocaleDateString('es-VE', {
+                    day: 'numeric', month: 'short', year: 'numeric',
+                  })}
+                </b>
+                . Este gasto cuenta como el primero.
+              </p>
+            </>
+          )}
+        </div>
+      )}
+
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="app-modal__actions">
         <Button variant="ghost" onClick={onClose}>Cancelar</Button>
         <Button type="submit" loading={saving}>{editing ? 'Guardar gasto' : 'Añadir gasto'}</Button>
+      </div>
+    </form>
+  );
+}
+
+function RecurringExpenseEditForm({ group, recurring, onClose, onSave }) {
+  const members = group.members || [];
+  const [description, setDescription] = useState(recurring?.description || '');
+  const [amount, setAmount] = useState(recurring ? String(recurring.amount) : '');
+  const [paidBy, setPaidBy] = useState(String(recurring?.paid_by ?? ''));
+  const [frequency, setFrequency] = useState(recurring?.frequency || 'monthly');
+  const [nextDate, setNextDate] = useState(recurring?.next_date || '');
+  const [status, setStatus] = useState(recurring?.status || 'active');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setError('');
+    if (!description.trim()) {
+      setError('La descripción es obligatoria.');
+      return;
+    }
+    if (!(Number(amount) > 0)) {
+      setError('El monto debe ser mayor que cero.');
+      return;
+    }
+    if (!nextDate) {
+      setError('Indica la próxima fecha.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await onSave({
+        description: description.trim(),
+        amount: Number(amount).toFixed(2),
+        paid_by: Number(paidBy),
+        frequency,
+        next_date: nextDate,
+        status,
+      });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="form-grid">
+      <Field label="Descripción">
+        <Input
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="ej. Alquiler, internet…"
+          required
+          maxLength={200}
+        />
+      </Field>
+      <div className="form-grid form-grid--2">
+        <Field label={`Monto (${group.currency})`} className="app-field--full">
+          <Input
+            type="number"
+            step="0.01"
+            min="0.01"
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            required
+          />
+        </Field>
+        <Field label="Pagó">
+          <Select value={paidBy} onChange={(e) => setPaidBy(e.target.value)} required>
+            {members.map((m) => (
+              <option key={m.id} value={m.id}>{m.name}{m.is_self ? ' (Tú)' : ''}</option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <div className="form-grid form-grid--2">
+        <Field label="Frecuencia" className="app-field--full">
+          <Select value={frequency} onChange={(e) => setFrequency(e.target.value)}>
+            <option value="weekly">Semanal</option>
+            <option value="biweekly">Quincenal</option>
+            <option value="monthly">Mensual</option>
+            <option value="yearly">Anual</option>
+          </Select>
+        </Field>
+        <Field label="Próxima fecha" className="app-field--full">
+          <Input type="date" value={nextDate} onChange={(e) => setNextDate(e.target.value)} required />
+        </Field>
+      </div>
+      <Field label="Estado">
+        <Select value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="active">Activo</option>
+          <option value="paused">Pausado</option>
+        </Select>
+      </Field>
+      <p className="app-field__hint">
+        El reparto entre miembros se mantiene igual. Los gastos ya generados no se modifican.
+      </p>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="app-modal__actions">
+        <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+        <Button type="submit" loading={saving}>Guardar</Button>
       </div>
     </form>
   );
@@ -878,6 +1069,8 @@ function SplitGroupDetail({ groupId }) {
   const notify = useToast();
   const [group, setGroup] = useState(null);
   const [accounts, setAccounts] = useState([]);
+  const [recurringList, setRecurringList] = useState([]);
+  const [recurringEdit, setRecurringEdit] = useState(null);
   const [expenses, setExpenses] = useState([]);
   const [expCount, setExpCount] = useState(0);
   const [expPage, setExpPage] = useState(1);
@@ -903,8 +1096,9 @@ function SplitGroupDetail({ groupId }) {
         getCached('/splits/expenses/', { params: { group: groupId, page: expPage } }, { ttl: 10000, force }),
         getCached('/splits/settlements/', { params: { group: groupId, page: setPage } }, { ttl: 10000, force }),
         getAllCached('/accounts/accounts/', {}, { ttl: 60000, force }),
+        getCached('/splits/recurring-expenses/', { params: { group: groupId, page_size: 100 } }, { ttl: 10000, force }),
       ])
-        .then(([groupRes, expensesRes, settlementsRes, accountsList]) => {
+        .then(([groupRes, expensesRes, settlementsRes, accountsList, recurringRes]) => {
           if (reqId !== reqRef.current) return;
           setGroup(groupRes.data);
           setNotFound(false);
@@ -913,6 +1107,8 @@ function SplitGroupDetail({ groupId }) {
           setSettlements(settlementsRes.data.results || settlementsRes.data);
           setSetCount(settlementsRes.data.count ?? settlementsRes.data.length);
           setAccounts(accountsList);
+          const recurringData = recurringRes.data;
+          setRecurringList(Array.isArray(recurringData) ? recurringData : (recurringData.results || []));
         })
         .catch((err) => {
           if (reqId !== reqRef.current) return;
@@ -957,6 +1153,37 @@ function SplitGroupDetail({ groupId }) {
     } catch (err) {
       notify(errorMessage(err), 'danger');
     }
+  };
+
+  const toggleRecurring = async (recurring) => {
+    try {
+      const res = await api.post(`/splits/recurring-expenses/${recurring.id}/toggle/`);
+      notify(
+        res.data.status === 'active' ? 'Gasto recurrente reactivado' : 'Gasto recurrente pausado',
+        'success'
+      );
+      load(true);
+    } catch (err) {
+      notify(errorMessage(err), 'danger');
+    }
+  };
+
+  const removeRecurring = async (recurring) => {
+    if (!window.confirm(`¿Eliminar el gasto recurrente «${recurring.description}»? Los gastos ya generados se conservan.`)) return;
+    try {
+      await api.delete(`/splits/recurring-expenses/${recurring.id}/`);
+      notify('Gasto recurrente eliminado', 'success');
+      load(true);
+    } catch (err) {
+      notify(errorMessage(err), 'danger');
+    }
+  };
+
+  const saveRecurringEdit = async (payload) => {
+    await api.patch(`/splits/recurring-expenses/${recurringEdit.id}/`, payload);
+    notify('Gasto recurrente actualizado', 'success');
+    setRecurringEdit(null);
+    load(true);
   };
 
   const saveSettlement = async (payload) => {
@@ -1123,7 +1350,11 @@ function SplitGroupDetail({ groupId }) {
             <span className="stat-card__icon" aria-hidden="true"><ArrowLeftRight size={18} /></span>
           </div>
           <p className="stat-card__value">
-            {myBalance > 0.004 ? '+' : myBalance < -0.004 ? '−' : ''}{fmt(Math.abs(myBalance))}
+            {myBalance > 0.004
+              ? `+${fmt(myBalance)}`
+              : myBalance < -0.004
+                ? `-(${fmt(Math.abs(myBalance))})`
+                : fmt(0)}
           </p>
           <p className="stat-card__sub">
             {group.currency} · {myBalance > 0.004 ? 'te deben' : myBalance < -0.004 ? 'debes' : 'en paz'}
@@ -1155,7 +1386,7 @@ function SplitGroupDetail({ groupId }) {
                     {m.balance > 0.004
                       ? `+ ${group.currency} ${fmt(m.balance)}`
                       : m.balance < -0.004
-                        ? `− ${group.currency} ${fmt(-m.balance)}`
+                        ? `-(${group.currency} ${fmt(-m.balance)})`
                         : 'En paz'}
                   </Badge>
                 </div>
@@ -1325,6 +1556,75 @@ function SplitGroupDetail({ groupId }) {
           )}
         </div>
 
+        <div className="split-main">
+        {recurringList.length > 0 && (
+          <section className="lb-panel split-recurring" aria-labelledby="split-recurring-title">
+            <div className="card-head">
+              <h2 id="split-recurring-title">Gastos recurrentes</h2>
+              <span className="section-label">
+                {recurringList.filter((r) => r.status === 'active').length} activo
+                {recurringList.filter((r) => r.status === 'active').length === 1 ? '' : 's'}
+              </span>
+            </div>
+            <p className="entity-card__note">
+              Se registran solos en la fecha y se van acumulando en los saldos del grupo.
+            </p>
+            <div className="list">
+              {recurringList.map((r) => (
+                <div key={r.id} className="list-row split-recurring-row">
+                  <span className={`tile ${r.status === 'active' ? 'tile--mint' : 'tile--lemon'}`} aria-hidden="true">
+                    <Repeat size={16} />
+                  </span>
+                  <div className="list-row__body">
+                    <p className="list-row__title split-name-line">
+                      <span>{r.description}</span>
+                      <Badge tone={r.status === 'active' ? 'emerald' : 'amber'}>
+                        {r.status === 'active' ? 'Activo' : 'Pausado'}
+                      </Badge>
+                      <Badge tone="sky">{RECURRING_FREQ_LABEL[r.frequency] || r.frequency}</Badge>
+                    </p>
+                    <p className="list-row__meta">
+                      <span className="list-row__meta__text">
+                        Pagó {r.paid_by_name} · Próximo {formatShortDate(r.next_date)}
+                      </span>
+                    </p>
+                  </div>
+                  <span className="numeric split-amount-strong">{group.currency} {fmt(r.amount)}</span>
+                  <span className="row-actions">
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => toggleRecurring(r)}
+                      aria-label={r.status === 'active' ? `Pausar gasto recurrente: ${r.description}` : `Activar gasto recurrente: ${r.description}`}
+                      title={r.status === 'active' ? 'Pausar' : 'Activar'}
+                    >
+                      {r.status === 'active' ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => setRecurringEdit(r)}
+                      aria-label={`Editar gasto recurrente: ${r.description}`}
+                      title="Editar"
+                    >
+                      <Pencil size={15} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn--danger"
+                      onClick={() => removeRecurring(r)}
+                      aria-label={`Eliminar gasto recurrente: ${r.description}`}
+                      title="Eliminar"
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         <section className="panel" aria-labelledby="split-expenses-title">
           <div className="panel__head">
             <h2 id="split-expenses-title">Gastos del grupo</h2>
@@ -1421,6 +1721,7 @@ function SplitGroupDetail({ groupId }) {
             <Pager page={expPage} pages={expPages} count={expCount} onPage={setExpPage} itemLabel="gastos" />
           )}
         </section>
+        </div>
       </div>
 
       {expenseModal && (
@@ -1447,6 +1748,17 @@ function SplitGroupDetail({ groupId }) {
             prefill={settleModal}
             onClose={() => setSettleModal(null)}
             onSave={saveSettlement}
+          />
+        </Modal>
+      )}
+
+      {recurringEdit && (
+        <Modal open onClose={() => setRecurringEdit(null)} title="Editar gasto recurrente">
+          <RecurringExpenseEditForm
+            group={group}
+            recurring={recurringEdit}
+            onClose={() => setRecurringEdit(null)}
+            onSave={saveRecurringEdit}
           />
         </Modal>
       )}

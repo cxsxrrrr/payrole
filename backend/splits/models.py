@@ -87,6 +87,46 @@ class SplitExpense(models.Model):
         return f'{self.description} · {self.amount} {self.currency}'
 
 
+class RecurringSplitExpense(models.Model):
+    """Gasto compartido que se repite y se acumula en los saldos del grupo."""
+
+    FREQUENCY_CHOICES = [
+        ('weekly', 'Semanal'),
+        ('biweekly', 'Quincenal'),
+        ('monthly', 'Mensual'),
+        ('yearly', 'Anual'),
+    ]
+    STATUS_CHOICES = [
+        ('active', 'Activo'),
+        ('paused', 'Pausado'),
+    ]
+
+    group = models.ForeignKey(SplitGroup, on_delete=models.CASCADE, related_name='recurring_expenses')
+    description = models.CharField(max_length=200)
+    amount = models.DecimalField(max_digits=18, decimal_places=2)
+    paid_by = models.ForeignKey(GroupMember, on_delete=models.PROTECT, related_name='recurring_expenses_paid')
+    split_method = models.CharField(max_length=12, choices=SplitExpense.METHOD_CHOICES, default='equal')
+    splits = models.JSONField(default=list, help_text='Reparto configurado: [{member, value}]')
+    notes = models.CharField(max_length=255, blank=True)
+    frequency = models.CharField(max_length=12, choices=FREQUENCY_CHOICES, default='monthly')
+    next_date = models.DateField()
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='active')
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='recurring_split_expenses_created'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['next_date', 'id']
+        indexes = [
+            models.Index(fields=['group', 'status', 'next_date'], name='splitrec_group_status_date_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.description} ({self.amount}) · {self.next_date}'
+
+
 class ExpenseShare(models.Model):
     expense = models.ForeignKey(SplitExpense, on_delete=models.CASCADE, related_name='shares')
     member = models.ForeignKey(GroupMember, on_delete=models.PROTECT, related_name='shares')

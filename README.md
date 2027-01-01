@@ -196,6 +196,22 @@ Módulo **Recurrentes** (`/recurring`, API `/api/transactions/recurring/`):
 - Cada servicio se puede pausar o desactivar el cobro automático para pagarlo
   manualmente con «Pagar ahora» (que también aplica la tasa seleccionada).
 
+## Gastos compartidos recurrentes y avisos de deuda
+
+- Al crear un gasto compartido se puede marcar **«Repetir este gasto
+  automáticamente»** (semanal, quincenal, mensual o anual). Cada ocurrencia se
+  registra como un gasto nuevo y se **acumula** en el total y los saldos del grupo.
+- En el detalle del grupo se gestionan los recurrentes: pausar/activar, editar
+  descripción, monto, pagador, frecuencia, próxima fecha o estado, y eliminar
+  (los gastos ya generados se conservan).
+- Los miembros con cuenta de Payrole reciben una **notificación en la app y por
+  Telegram** con el monto que les corresponde pagar, mostrado como
+  `-(MONEDA monto)`. Los saldos negativos de los miembros también se muestran
+  entre paréntesis, por ejemplo `-(USD 50.00)`, hasta que registren el pago.
+- API: `/api/splits/recurring-expenses/` (CRUD y `POST .../{id}/toggle/`).
+  Procesamiento automático al abrir el grupo/listado, por Celery
+  (`run-recurring-splits` cada hora) o con `python manage.py run_recurring_splits`.
+
 ## Calendario de pagos
 
 Pestaña **Calendario**: vista mensual con servicios, pagos pendientes y

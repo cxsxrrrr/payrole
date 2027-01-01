@@ -11,14 +11,15 @@ from accounts.models import User
 from accounts.services import resolve_user_by_email
 
 from .models import (
-    ExpenseShare, GroupMember, Notification, SplitExpense, SplitGroup,
-    SplitInvitation, SplitSettlement,
+    ExpenseShare, GroupMember, Notification, RecurringSplitExpense, SplitExpense,
+    SplitGroup, SplitInvitation, SplitSettlement,
 )
 from .serializers import (
     GroupMemberSerializer,
     InviteUserSerializer,
     NewMemberSerializer,
     NotificationSerializer,
+    RecurringSplitExpenseSerializer,
     SplitExpenseSerializer,
     SplitGroupSerializer,
     SplitInvitationSerializer,
@@ -26,7 +27,8 @@ from .serializers import (
 )
 from .services import (
     delete_split_settlement, global_summary, group_summary, invite_member_account,
-    member_is_self, member_name_for_user, self_balances_by_group, user_display_name,
+    member_is_self, member_name_for_user, notify_split_expense_debtors,
+    process_due_recurring_split_expenses, self_balances_by_group, user_display_name,
     user_in_group, visible_groups,
 )
 
@@ -54,6 +56,10 @@ class SplitGroupViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
 
+    def list(self, request, *args, **kwargs):
+        process_due_recurring_split_expenses(user=request.user)
+        return super().list(request, *args, **kwargs)
+
     def perform_destroy(self, instance):
         if instance.user_id != self.request.user.id:
             raise PermissionDenied('Solo quien creó el grupo puede eliminarlo.')
@@ -61,6 +67,7 @@ class SplitGroupViewSet(viewsets.ModelViewSet):
 
     def retrieve(self, request, *args, **kwargs):
         group = self.get_object()
+        process_due_recurring_split_expenses(group=group)
         summary = group_summary(group, request.user)
         data = self.get_serializer(group).data
         data['summary'] = summary
@@ -68,6 +75,7 @@ class SplitGroupViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def summary(self, request):
+        process_due_recurring_split_expenses(user=request.user)
         return Response(global_summary(request.user))
 
     @action(detail=True, methods=['post'], url_path='members')
@@ -198,8 +206,44 @@ class SplitExpenseViewSet(viewsets.ModelViewSet):
             qs = qs.filter(group_id=group_id)
         return qs
 
+    def list(self, request, *args, **kwargs):
+        process_due_recurring_split_expenses(user=request.user)
+        return super().list(request, *args, **kwargs)
+
+    def perform_create(self, serializer):
+        expense = serializer.save(created_by=self.request.user)
+        notify_split_expense_debtors(expense)
+
+
+class RecurringSplitExpenseViewSet(viewsets.ModelViewSet):
+    serializer_class = RecurringSplitExpenseSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = (
+            RecurringSplitExpense.objects.filter(group__in=visible_groups(user))
+            .select_related('group', 'paid_by')
+            .order_by('next_date', 'id')
+        )
+        group_id = self.request.query_params.get('group')
+        if group_id:
+            qs = qs.filter(group_id=group_id)
+        return qs
+
+    def list(self, request, *args, **kwargs):
+        process_due_recurring_split_expenses(user=request.user)
+        return super().list(request, *args, **kwargs)
+
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
+
+    @action(detail=True, methods=['post'])
+    def toggle(self, request, pk=None):
+        recurring = self.get_object()
+        recurring.status = 'paused' if recurring.status == 'active' else 'active'
+        recurring.save(update_fields=['status', 'updated_at'])
+        return Response(self.get_serializer(recurring).data)
 
 
 class SplitSettlementViewSet(viewsets.ModelViewSet):

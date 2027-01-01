@@ -960,9 +960,14 @@ function SettlementForm({ group, prefill, accounts = [], onClose, onSave }) {
   const [amount, setAmount] = useState(prefill?.amount ? String(prefill.amount) : '');
   const [date, setDate] = useState(toLocalInput());
   const [account, setAccount] = useState(String(prefill?.account ?? preferredAccount?.id ?? ''));
+  const [directPayment, setDirectPayment] = useState(false);
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  const fromIsSelf = Boolean(members.find((m) => String(m.id) === String(fromMember))?.is_self);
+  const toIsSelf = Boolean(members.find((m) => String(m.id) === String(toMember))?.is_self);
+  const receiving = toIsSelf && !fromIsSelf;
 
   const submit = async (event) => {
     event.preventDefault();
@@ -971,8 +976,8 @@ function SettlementForm({ group, prefill, accounts = [], onClose, onSave }) {
       setError('Quien paga y quien recibe deben ser personas distintas.');
       return;
     }
-    if (!account) {
-      setError(`Selecciona una cuenta en ${group.currency} para descontar el pago.`);
+    if (!directPayment && !account) {
+      setError(`Selecciona una cuenta en ${group.currency} para registrar el pago o marca «Pago directo».`);
       return;
     }
     const num = Number(amount);
@@ -993,7 +998,8 @@ function SettlementForm({ group, prefill, accounts = [], onClose, onSave }) {
         to_member: Number(toMember),
         amount: num.toFixed(2),
         date: parsedDate.toISOString(),
-        account: Number(account),
+        account: directPayment ? null : Number(account),
+        direct_payment: directPayment,
         notes: notes.trim(),
       });
     } catch (err) {
@@ -1038,21 +1044,39 @@ function SettlementForm({ group, prefill, accounts = [], onClose, onSave }) {
           <Input type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} required />
         </Field>
       </div>
-      <Field
-        label="Cuenta para descontar el pago"
-        hint={compatibleAccounts.length
-          ? 'El monto se restará del saldo de esta cuenta.'
-          : `No tienes cuentas activas en ${group.currency}. Créala en Cuentas para poder registrar el pago.`}
-      >
-        <Select value={account} onChange={(e) => setAccount(e.target.value)} required>
-          {compatibleAccounts.length === 0 && <option value="">Sin cuentas en {group.currency}</option>}
-          {compatibleAccounts.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name} ({a.currency} · {fmt(a.balance)}){a.is_default ? ' · predeterminada' : ''}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      <div className="app-recurring-option">
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={directPayment}
+            onChange={(e) => setDirectPayment(e.target.checked)}
+          />
+          Pago directo a la persona
+        </label>
+        <p className="app-field__hint">
+          Márcalo si se pagó directamente entre ustedes (efectivo u otro medio): salda la deuda del
+          grupo sin sumar ni restar de tus cuentas.
+        </p>
+      </div>
+      {!directPayment && (
+        <Field
+          label={receiving ? 'Cuenta donde recibes el pago' : 'Cuenta para descontar el pago'}
+          hint={compatibleAccounts.length
+            ? (receiving
+              ? 'El monto se sumará al saldo de esta cuenta.'
+              : 'El monto se restará del saldo de esta cuenta.')
+            : `No tienes cuentas activas en ${group.currency}. Créala en Cuentas o marca «Pago directo».`}
+        >
+          <Select value={account} onChange={(e) => setAccount(e.target.value)} required>
+            {compatibleAccounts.length === 0 && <option value="">Sin cuentas en {group.currency}</option>}
+            {compatibleAccounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} ({a.currency} · {fmt(a.balance)}){a.is_default ? ' · predeterminada' : ''}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
       <Field label="Notas" hint="Opcional">
         <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="ej. transferencia bancaria" maxLength={255} />
       </Field>
@@ -1527,7 +1551,9 @@ function SplitGroupDetail({ groupId }) {
                         <p className="list-row__meta">
                           <span className="list-row__meta__text">
                             {new Date(s.date).toLocaleDateString('es-VE', { day: 'numeric', month: 'short', year: 'numeric' })}
-                            {s.account_name ? `\u00A0· desde ${s.account_name}` : ''}
+                            {s.direct_payment
+                              ? '\u00A0· pago directo'
+                              : (s.account_name ? `\u00A0· ${s.account_name}` : '')}
                             {s.notes ? `\u00A0· ${s.notes}` : ''}
                           </span>
                         </p>

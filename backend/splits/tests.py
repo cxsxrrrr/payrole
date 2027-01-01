@@ -166,7 +166,8 @@ class SplitApiTests(APITestCase):
         self.assertEqual(res.data['account_name'], 'Cuenta USD')
         self.assertTrue(res.data['is_paid'])
         self.account.refresh_from_db()
-        self.assertEqual(self.account.balance, Decimal('480'))
+        # Ana le paga a Carlos (usuario actual): el monto se SUMA a su cuenta
+        self.assertEqual(self.account.balance, Decimal('520'))
         detail = self.client.get(reverse('split-group-detail', args=[group.id]), format='json').data['summary']
         by_name = {m['name']: m['balance'] for m in detail['members']}
         self.assertEqual(by_name['Carlos'], 40.0)
@@ -871,11 +872,54 @@ class SplitRecurringAndNotificationTests(APITestCase):
         }, format='json')
         self.assertEqual(settle.status_code, 201, settle.data)
         self.account.refresh_from_db()
-        self.assertEqual(self.account.balance, Decimal('950'))
+        # Ana le paga a Carlos: se suma a la cuenta de Carlos (1000 + 50)
+        self.assertEqual(self.account.balance, Decimal('1050'))
         detail = self.client.get(f'/api/splits/groups/{self.group.id}/', format='json').data
         by_name = {m['name']: m['balance'] for m in detail['summary']['members']}
         self.assertEqual(by_name['Ana'], 0.0)
         self.assertEqual(by_name['Carlos'], 0.0)
+
+    def test_settlement_direction_and_direct_payment_checklist(self):
+        from splits.models import SplitSettlement
+        from transactions.models import Transaction
+        # Gasto de 100 pagado por Ana: Carlos le debe 50. Carlos paga 30 a Ana ->
+        # se RESTA de la cuenta de Carlos.
+        self.client.post('/api/splits/expenses/', self._payload(paid_by=self.ana.id), format='json')
+        pay = self.client.post('/api/splits/settlements/', {
+            'group': self.group.id, 'from_member': self.me.id, 'to_member': self.ana.id,
+            'amount': '30.00', 'date': timezone.now().isoformat(), 'notes': '',
+            'account': self.account.id, 'direct_payment': False,
+        }, format='json')
+        self.assertEqual(pay.status_code, 201, pay.data)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, Decimal('970'))
+        tx = Transaction.objects.get(user=self.user, description__startswith='Pago compartido')
+        self.assertEqual(tx.transaction_type, 'expense')
+        self.assertEqual(tx.amount, Decimal('30'))
+        detail = self.client.get(f'/api/splits/groups/{self.group.id}/', format='json').data
+        by_name = {m['name']: m['balance'] for m in detail['summary']['members']}
+        self.assertEqual(by_name['Carlos'], -20.0)
+        self.assertEqual(by_name['Ana'], 20.0)
+
+        # Pago directo: no requiere cuenta ni mueve saldos
+        before_tx = Transaction.objects.filter(user=self.user).count()
+        direct = self.client.post('/api/splits/settlements/', {
+            'group': self.group.id, 'from_member': self.me.id, 'to_member': self.ana.id,
+            'amount': '20.00', 'date': timezone.now().isoformat(), 'notes': 'efectivo',
+            'direct_payment': True,
+        }, format='json')
+        self.assertEqual(direct.status_code, 201, direct.data)
+        self.assertTrue(direct.data['direct_payment'])
+        self.assertIsNone(direct.data['account'])
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.balance, Decimal('970'))
+        self.assertEqual(Transaction.objects.filter(user=self.user).count(), before_tx)
+        self.assertTrue(SplitSettlement.objects.filter(pk=direct.data['id'], direct_payment=True).exists())
+
+        detail = self.client.get(f'/api/splits/groups/{self.group.id}/', format='json').data
+        by_name = {m['name']: m['balance'] for m in detail['summary']['members']}
+        self.assertEqual(by_name['Carlos'], 0.0)
+        self.assertEqual(by_name['Ana'], 0.0)
 
     def test_only_linked_debtors_get_notification(self):
         from splits.models import GroupMember, Notification

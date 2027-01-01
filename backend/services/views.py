@@ -35,6 +35,10 @@ class ServiceViewSet(viewsets.ModelViewSet):
         service = serializer.save(user=self.request.user)
         ensure_auto_reminder(service)
 
+    def perform_update(self, serializer):
+        service = serializer.save()
+        ensure_auto_reminder(service)
+
     @action(detail=True, methods=['post'])
     def pay(self, request, pk=None):
         service = self.get_object()

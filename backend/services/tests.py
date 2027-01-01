@@ -234,6 +234,31 @@ class ServiceAutoPayTests(APITestCase):
         self.assertTrue(res.data['auto_pay'])
         self.assertEqual(res.data['rate_source'], 'bcv_usd')
 
+    def test_auto_reminder_is_three_days_before_and_updates_on_date_change(self):
+        from datetime import timedelta
+        from reminders.models import Reminder
+        due = self.today + timedelta(days=10)
+        res = self.client.post(reverse('service-list'), {
+            'name': 'Cine', 'amount': '5.00', 'currency': 'USD',
+            'billing_cycle': 'monthly', 'next_payment_date': due.isoformat(),
+            'account': self.usd_account.id,
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        service_id = res.data['id']
+        reminder = Reminder.objects.get(service_id=service_id, status='pending')
+        local_due = timezone.localtime(reminder.due_date)
+        self.assertEqual(local_due.date(), due - timedelta(days=3))
+        self.assertEqual((local_due.hour, local_due.minute), (9, 0))
+
+        new_due = self.today + timedelta(days=20)
+        upd = self.client.patch(reverse('service-detail', args=[service_id]), {
+            'next_payment_date': new_due.isoformat(),
+        }, format='json')
+        self.assertEqual(upd.status_code, 200, upd.data)
+        reminder.refresh_from_db()
+        self.assertEqual(timezone.localtime(reminder.due_date).date(), new_due - timedelta(days=3))
+        self.assertEqual(Reminder.objects.filter(service_id=service_id, status='pending').count(), 1)
+
     def test_service_validation_amount_name_and_inactive_account(self):
         payload = {
             'name': 'Spotify', 'amount': '5.00', 'currency': 'USD',

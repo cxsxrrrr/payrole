@@ -161,6 +161,10 @@ class SplitSettlement(models.Model):
         'transactions.Transaction', null=True, blank=True, on_delete=models.SET_NULL,
         related_name='split_settlement',
     )
+    direct_payment = models.BooleanField(
+        default=False,
+        help_text='El pago se hizo directamente entre miembros (no suma ni resta de cuentas).',
+    )
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='split_settlements_created')
     created_at = models.DateTimeField(auto_now_add=True)
 

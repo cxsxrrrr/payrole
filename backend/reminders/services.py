@@ -6,20 +6,51 @@ from django.utils import timezone
 
 from .models import Reminder
 
+AUTO_REMINDER_DAYS_BEFORE = 3
+
+
+def _auto_reminder_due(service):
+    due_date = service.next_payment_date - timedelta(days=AUTO_REMINDER_DAYS_BEFORE)
+    return timezone.make_aware(datetime.combine(due_date, time(9, 0)))
+
+
+def _auto_reminder_texts(service):
+    return (
+        f'Pago próximo: {service.name}',
+        f'{service.amount} {service.currency} — vence el {service.next_payment_date.isoformat()}.',
+    )
+
 
 def ensure_auto_reminder(service):
-    """Create a pending reminder for the service's next payment (2 days ahead)."""
+    """Crea o actualiza el recordatorio automático 3 días antes del próximo pago."""
     if service.billing_cycle == 'one_time':
         return None
-    if Reminder.objects.filter(service=service, status='pending').exists():
+    due = _auto_reminder_due(service)
+    title, message = _auto_reminder_texts(service)
+    pending = list(Reminder.objects.filter(service=service, status='pending'))
+    auto = [r for r in pending if r.title.startswith('Pago próximo:')]
+    if auto:
+        reminder = auto[0]
+        changed = []
+        if reminder.due_date != due:
+            reminder.due_date = due
+            changed.append('due_date')
+        if reminder.title != title:
+            reminder.title = title
+            changed.append('title')
+        if reminder.message != message:
+            reminder.message = message
+            changed.append('message')
+        if changed:
+            reminder.save(update_fields=changed)
+        return reminder
+    if pending:
         return None
-    due_date = service.next_payment_date - timedelta(days=2)
-    due = timezone.make_aware(datetime.combine(due_date, time(9, 0)))
     return Reminder.objects.create(
         user=service.user,
         service=service,
-        title=f'Pago próximo: {service.name}',
-        message=f'{service.amount} {service.currency} — vence el {service.next_payment_date.isoformat()}.',
+        title=title,
+        message=message,
         due_date=due,
         frequency='once',
     )
@@ -141,13 +172,14 @@ def process_due_reminders():
     for service in services:
         if service.id in existing:
             continue
-        due_date = service.next_payment_date - timedelta(days=2)
+        due_date = service.next_payment_date - timedelta(days=AUTO_REMINDER_DAYS_BEFORE)
         due = timezone.make_aware(datetime.combine(due_date, time(9, 0)), tz)
+        title, message = _auto_reminder_texts(service)
         new_reminders.append(Reminder(
             user=service.user,
             service=service,
-            title=f'Pago próximo: {service.name}',
-            message=f'{service.amount} {service.currency} — vence el {service.next_payment_date.isoformat()}.',
+            title=title,
+            message=message,
             due_date=due,
             frequency='once',
         ))

@@ -475,30 +475,47 @@ def settlement_description(settlement):
     )[:255]
 
 
-def _settlement_category(user):
+def _settlement_category(user, transaction_type='expense'):
     from transactions.models import Category
+    color = '#35e6a8' if transaction_type == 'income' else '#8b5cf6'
     category, _ = Category.objects.get_or_create(
         user=user,
         name='Gastos compartidos',
-        transaction_type='expense',
-        defaults={'color': '#8b5cf6', 'is_default': True},
+        transaction_type=transaction_type,
+        defaults={'color': color, 'is_default': True},
     )
     return category
 
 
+def _settlement_transaction_type(settlement):
+    """Si el usuario registra que le pagaron, suma a su cuenta; si él paga, resta."""
+    actor = settlement.created_by
+    receiving = (
+        member_is_self(settlement.to_member, settlement.group, actor)
+        and not member_is_self(settlement.from_member, settlement.group, actor)
+    )
+    return 'income' if receiving else 'expense'
+
+
 def create_settlement_transaction(settlement):
-    """Registra el gasto del pago en la cuenta elegida y descuenta su saldo."""
+    """Registra el movimiento del pago en la cuenta elegida.
+
+    - Si el usuario recibe el pago (la otra persona le paga): suma a su saldo.
+    - Si el usuario paga: resta de su saldo.
+    - Si es un pago directo entre miembros: no toca cuentas.
+    """
     from transactions.models import Transaction
     from transactions.services import adjust_after_create
 
     account = settlement.account
-    if account is None:
+    if settlement.direct_payment or account is None:
         return None
+    tx_type = _settlement_transaction_type(settlement)
     tx = Transaction.objects.create(
         user=account.user,
         account=account,
-        category=_settlement_category(account.user),
-        transaction_type='expense',
+        category=_settlement_category(account.user, tx_type),
+        transaction_type=tx_type,
         amount=settlement.amount,
         description=settlement_description(settlement),
         date=settlement.date,
@@ -513,21 +530,31 @@ def create_settlement_transaction(settlement):
 def sync_settlement_transaction(settlement, old_account=None, old_amount=None):
     """Actualiza el movimiento contable cuando cambia un pago registrado."""
     tx = settlement.transaction
+    if settlement.direct_payment or settlement.account is None:
+        if tx is not None:
+            from transactions.services import adjust_after_delete
+
+            adjust_after_delete(tx)
+            settlement.transaction = None
+            settlement.save(update_fields=['transaction'])
+            tx.delete()
+        return None
     if tx is None:
-        if settlement.account is not None:
-            create_settlement_transaction(settlement)
-        return tx
+        return create_settlement_transaction(settlement)
     from transactions.services import adjust_after_update
 
     previous_account = old_account or tx.account
     previous_amount = old_amount if old_amount is not None else tx.amount
     previous_status = tx.status
     previous_type = tx.transaction_type
+    new_type = _settlement_transaction_type(settlement)
     tx.account = settlement.account
     tx.user = settlement.account.user
     tx.amount = settlement.amount
     tx.date = settlement.date
     tx.description = settlement_description(settlement)
+    tx.transaction_type = new_type
+    tx.category = _settlement_category(settlement.account.user, new_type)
     tx.save()
     adjust_after_update(tx, previous_account, previous_amount, previous_status, previous_type)
     return tx

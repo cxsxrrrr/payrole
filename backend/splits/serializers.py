@@ -481,8 +481,8 @@ class SplitSettlementSerializer(serializers.ModelSerializer):
         model = SplitSettlement
         fields = [
             'id', 'group', 'from_member', 'from_name', 'to_member', 'to_name',
-            'amount', 'date', 'notes', 'account', 'account_name', 'is_paid',
-            'created_at',
+            'amount', 'date', 'notes', 'account', 'account_name', 'direct_payment',
+            'is_paid', 'created_at',
         ]
         read_only_fields = ['id', 'from_name', 'to_name', 'account_name', 'is_paid', 'created_at']
         extra_kwargs = {'notes': {'required': False, 'allow_blank': True}}
@@ -511,10 +511,18 @@ class SplitSettlementSerializer(serializers.ModelSerializer):
         if amount is not None and amount <= 0:
             raise serializers.ValidationError({'amount': 'El monto debe ser mayor que cero.'})
 
+        direct_payment = attrs.get(
+            'direct_payment',
+            self.instance.direct_payment if self.instance else False,
+        )
         account = attrs.get('account', getattr(self.instance, 'account', None))
-        if self.instance is None and account is None:
+        if direct_payment:
+            # Pago directo entre miembros: no mueve cuentas ni requiere cuenta.
+            attrs['account'] = None
+            account = None
+        elif self.instance is None and account is None:
             raise serializers.ValidationError({
-                'account': 'Selecciona la cuenta desde la que se descuenta el pago.',
+                'account': 'Selecciona la cuenta para registrar el pago o marca «Pago directo».',
             })
         if account is not None:
             user = getattr(request, 'user', None)

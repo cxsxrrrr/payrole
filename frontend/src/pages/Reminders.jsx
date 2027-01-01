@@ -234,7 +234,7 @@ export default function Reminders() {
       <header className="app-page-head">
         <div>
           <h1>Recordatorios</h1>
-          <p className="app-sub">Los servicios activos generan recordatorios automáticos</p>
+          <p className="app-sub">Los servicios activos generan recordatorios automáticos 3 días antes del pago</p>
         </div>
         <div className="app-actions">
           <Button variant="primary" onClick={openCreate}>

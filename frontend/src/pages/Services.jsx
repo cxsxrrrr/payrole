@@ -93,9 +93,14 @@ export default function Services() {
   };
 
   const openCreate = () => {
-    const account = preferredCompatibleAccount(emptyForm.currency, emptyForm.pay_in_bolivares);
+    const activeAccounts = accounts.filter((a) => a.is_active !== false);
+    const defaultAccount = activeAccounts.find((a) => a.is_default) || activeAccounts[0] || null;
+    const currency = defaultAccount?.currency || 'USD';
+    const account = preferredCompatibleAccount(currency, false) || defaultAccount;
     setForm({
       ...emptyForm,
+      currency,
+      pay_in_bolivares: false,
       account: account ? String(account.id) : '',
       next_payment_date: new Date().toISOString().slice(0, 10),
     });

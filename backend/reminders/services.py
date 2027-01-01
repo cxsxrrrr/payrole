@@ -1,10 +1,11 @@
+import calendar
 from datetime import datetime, time, timedelta
 
 import requests
 from django.conf import settings
 from django.utils import timezone
 
-from .models import Reminder
+from .models import NativeReminderDelivery, Reminder
 
 AUTO_REMINDER_DAYS_BEFORE = 3
 
@@ -49,6 +50,7 @@ def ensure_auto_reminder(service):
     return Reminder.objects.create(
         user=service.user,
         service=service,
+        reminder_type='service',
         title=title,
         message=message,
         due_date=due,
@@ -87,7 +89,71 @@ def _build_html(reminder):
 </body></html>"""
 
 
-def send_reminder_email(reminder):
+def next_reminder_due(reminder, base=None):
+    """Próxima fecha de un recordatorio recurrente (None si es de una sola vez)."""
+    frequency = reminder.frequency
+    if frequency == 'once':
+        return None
+    base = base or reminder.due_date
+    if frequency == 'daily':
+        return base + timedelta(days=1)
+    if frequency == 'weekly':
+        return base + timedelta(days=7)
+    if frequency == 'biweekly':
+        return base + timedelta(days=14)
+    if frequency == 'custom':
+        days = reminder.interval_days or 1
+        return base + timedelta(days=days)
+
+    local = timezone.localtime(base) if timezone.is_aware(base) else base
+    if frequency == 'yearly':
+        year = local.year + 1
+        month = local.month
+    else:  # monthly
+        year = local.year + (local.month // 12)
+        month = local.month % 12 + 1
+    last_day = calendar.monthrange(year, month)[1]
+    next_date = local.date().replace(year=year, month=month, day=min(local.day, last_day))
+    naive = datetime.combine(next_date, local.time().replace(tzinfo=None))
+    return timezone.make_aware(naive, timezone.get_current_timezone())
+
+
+def finalize_reminder_after_send(reminder):
+    """Marca enviado o avanza la próxima fecha si el recordatorio es recurrente.
+
+    Si la notificación nativa está activa y el Atajo aún no reclamó esta
+    ocurrencia, se guarda una copia para entregársela en su próxima consulta
+    (aunque Telegram/email ya haya finalizado o adelantado la fecha).
+    """
+    if (
+        reminder.status == 'pending'
+        and reminder.notify_native
+        and reminder.native_notified_at is None
+        and reminder.user_id
+        and reminder.user.native_reminder_token
+    ):
+        NativeReminderDelivery.objects.create(
+            user_id=reminder.user_id,
+            reminder=reminder,
+            title=reminder.title,
+            message=reminder.message,
+            due_date=reminder.due_date,
+            reminder_type=reminder.reminder_type,
+            frequency=reminder.frequency,
+            service_name=reminder.service.name if reminder.service_id else '',
+        )
+    next_due = next_reminder_due(reminder)
+    if next_due is None:
+        reminder.status = 'sent'
+        reminder.save(update_fields=['status'])
+    else:
+        reminder.due_date = next_due
+        reminder.status = 'pending'
+        reminder.native_notified_at = None
+        reminder.save(update_fields=['due_date', 'status', 'native_notified_at'])
+
+
+def send_reminder_email(reminder, finalize=True):
     """Envía el recordatorio por email vía Resend.
     Devuelve: 'sent' | 'not_configured' | 'no_email' | 'provider_error'."""
     if not settings.RESEND_API_KEY:
@@ -107,16 +173,84 @@ def send_reminder_email(reminder):
             timeout=10,
         )
         if resp.status_code in (200, 201):
-            reminder.status = 'sent'
-            reminder.save(update_fields=['status'])
+            if finalize:
+                finalize_reminder_after_send(reminder)
             return 'sent'
         return 'provider_error'
     except requests.RequestException:
         return 'provider_error'
 
 
+def _native_payload(reminder):
+    return {
+        'id': reminder.id,
+        'title': reminder.title,
+        'message': reminder.message,
+        'due_date': reminder.due_date.isoformat(),
+        'reminder_type': reminder.reminder_type,
+        'frequency': reminder.frequency,
+        'service_name': reminder.service.name if reminder.service_id else '',
+    }
+
+
+def claim_native_reminders(user):
+    """Entrega al iOS Shortcut los recordatorios vencidos con notificación nativa activa.
+
+    Devuelve una lista de diccionarios listos para JSON, ordenados por fecha.
+    """
+    if not user.native_reminder_token:
+        return []
+    now = timezone.now()
+    reminders = list(
+        Reminder.objects.filter(
+            user=user,
+            status='pending',
+            notify_native=True,
+            native_notified_at__isnull=True,
+            due_date__lte=now,
+        )
+        .select_related('service')
+        .order_by('due_date', 'id')
+    )
+    deliveries = list(
+        NativeReminderDelivery.objects.filter(
+            user=user,
+            delivered_at__isnull=True,
+            due_date__lte=now,
+        ).order_by('due_date', 'id')
+    )
+    if not reminders and not deliveries:
+        return []
+
+    entries = []
+    if reminders:
+        Reminder.objects.filter(pk__in=[r.pk for r in reminders]).update(native_notified_at=now)
+    for reminder in reminders:
+        reminder.native_notified_at = now
+        due = reminder.due_date
+        payload = _native_payload(reminder)
+        entries.append((due, payload))
+        # Si solo usa notificación nativa, aquí mismo se marca/avanza la recurrencia.
+        if not reminder.notify_telegram and not reminder.notify_email:
+            finalize_reminder_after_send(reminder)
+    if deliveries:
+        NativeReminderDelivery.objects.filter(pk__in=[d.pk for d in deliveries]).update(delivered_at=now)
+        for delivery in deliveries:
+            entries.append((delivery.due_date, {
+                'id': delivery.reminder_id,
+                'title': delivery.title,
+                'message': delivery.message,
+                'due_date': delivery.due_date.isoformat(),
+                'reminder_type': delivery.reminder_type,
+                'frequency': delivery.frequency,
+                'service_name': delivery.service_name,
+            }))
+    entries.sort(key=lambda item: item[0])
+    return [payload for _, payload in entries]
+
+
 def send_due_reminder_notifications():
-    """Envía los recordatorios vencidos por Telegram y usa email como respaldo."""
+    """Envía los recordatorios vencidos por los canales configurados."""
     from .telegram import send_reminder_telegram
 
     sent = 0
@@ -128,15 +262,26 @@ def send_due_reminder_notifications():
         .select_related('user', 'service')
     )
     for reminder in queryset:
-        result = send_reminder_telegram(reminder)
-        if result == 'sent':
-            sent += 1
-            by_telegram += 1
+        channels_used = False
+        any_sent = False
+        if reminder.notify_telegram:
+            channels_used = True
+            result = send_reminder_telegram(reminder, finalize=False)
+            if result == 'sent':
+                any_sent = True
+                by_telegram += 1
+        if reminder.notify_email:
+            channels_used = True
+            email_result = send_reminder_email(reminder, finalize=False)
+            if email_result == 'sent':
+                any_sent = True
+                by_email += 1
+        if not channels_used:
+            # Solo notificación nativa: la entrega el endpoint del iOS Shortcut.
             continue
-        email_result = send_reminder_email(reminder)
-        if email_result == 'sent':
+        if any_sent:
+            finalize_reminder_after_send(reminder)
             sent += 1
-            by_email += 1
         else:
             skipped += 1
     return {
@@ -178,6 +323,7 @@ def process_due_reminders():
         new_reminders.append(Reminder(
             user=service.user,
             service=service,
+            reminder_type='service',
             title=title,
             message=message,
             due_date=due,

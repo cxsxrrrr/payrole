@@ -11,6 +11,7 @@ class User(AbstractUser):
     telegram_link_code = models.CharField(max_length=32, blank=True, db_index=True)
     telegram_link_expires_at = models.DateTimeField(null=True, blank=True)
     telegram_linked_at = models.DateTimeField(null=True, blank=True)
+    native_reminder_token = models.CharField(max_length=64, blank=True, default='', db_index=True)
 
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['username']

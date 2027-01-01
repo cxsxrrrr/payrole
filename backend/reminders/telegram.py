@@ -140,7 +140,7 @@ def build_reminder_message(reminder):
     return '\n'.join(lines)
 
 
-def send_reminder_telegram(reminder):
+def send_reminder_telegram(reminder, finalize=True):
     """Envía el recordatorio por Telegram al usuario enlazado.
 
     Devuelve: 'sent' | 'not_configured' | 'not_linked' | 'provider_error'.
@@ -158,8 +158,9 @@ def send_reminder_telegram(reminder):
         'reply_markup': _reminder_keyboard(reminder),
     })
     if data.get('ok'):
-        reminder.status = 'sent'
-        reminder.save(update_fields=['status'])
+        if finalize:
+            from .services import finalize_reminder_after_send
+            finalize_reminder_after_send(reminder)
         return 'sent'
     logger.warning('No se pudo enviar recordatorio %s por Telegram: %s', reminder.pk, data.get('description'))
     return 'provider_error'

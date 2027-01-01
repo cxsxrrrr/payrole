@@ -3,17 +3,47 @@ import api, { errorMessage, getAllCached, getCached } from '../api/axios';
 import { Badge, Button, EmptyState, Field, Input, Modal, Select, Textarea, PageLoader, Pager, Segmented } from '../components/ui';
 import { useToast } from '../components/toast-context';
 import useAutoRefresh from '../hooks/useAutoRefresh';
-import { Bell, Plus, Check, Clock3, Pencil, Trash2, BellRing, Send, Link2, Unlink, ExternalLink, CheckCircle2 } from 'lucide-react';
+import {
+  Bell, Plus, Check, Clock3, Pencil, Trash2, BellRing, Send, Link2, Unlink,
+  ExternalLink, CheckCircle2, Smartphone, Copy, RefreshCw,
+} from 'lucide-react';
+
+function nowLocalInput() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 const emptyForm = {
   title: '',
   message: '',
-  due_date: new Date().toISOString().slice(0, 16),
+  due_date: nowLocalInput(),
+  reminder_type: 'general',
   frequency: 'once',
+  interval_days: '',
   service: '',
   status: 'pending',
+  notify_telegram: true,
+  notify_email: false,
+  notify_native: true,
 };
 const PAGE_SIZE = 10;
+const TYPE_LABEL = {
+  general: 'General',
+  payment: 'Pago',
+  service: 'Servicio',
+  savings: 'Ahorro',
+  debt: 'Deuda / Cobro',
+};
+const FREQ_LABEL = {
+  once: 'Una vez',
+  daily: 'Diario',
+  weekly: 'Semanal',
+  biweekly: 'Quincenal',
+  monthly: 'Mensual',
+  yearly: 'Anual',
+  custom: 'Personalizado',
+};
 
 export default function Reminders() {
   const notify = useToast();
@@ -32,6 +62,9 @@ export default function Reminders() {
   const [tgLink, setTgLink] = useState(null);
   const [tgBusy, setTgBusy] = useState(false);
   const [tgError, setTgError] = useState('');
+  const [nativeInfo, setNativeInfo] = useState(null);
+  const [nativeBusy, setNativeBusy] = useState(false);
+  const [nativeError, setNativeError] = useState('');
 
   const reqRef = useRef(0);
 
@@ -48,7 +81,64 @@ export default function Reminders() {
 
   useEffect(() => {
     loadTelegram();
+    api.get('/reminders/native/settings/')
+      .then((res) => setNativeInfo(res.data))
+      .catch(() => {});
   }, [loadTelegram]);
+
+  const enableNative = async () => {
+    setNativeBusy(true);
+    setNativeError('');
+    try {
+      const res = await api.post('/reminders/native/enable/');
+      setNativeInfo(res.data);
+      notify('Notificaciones nativas activadas', 'success');
+    } catch (err) {
+      setNativeError(errorMessage(err));
+    } finally {
+      setNativeBusy(false);
+    }
+  };
+
+  const disableNative = async () => {
+    if (!window.confirm('¿Desactivar las notificaciones nativas? La URL del atajo dejará de funcionar.')) return;
+    setNativeBusy(true);
+    setNativeError('');
+    try {
+      const res = await api.post('/reminders/native/disable/');
+      setNativeInfo(res.data);
+      notify('Notificaciones nativas desactivadas', 'success');
+    } catch (err) {
+      setNativeError(errorMessage(err));
+    } finally {
+      setNativeBusy(false);
+    }
+  };
+
+  const rotateNative = async () => {
+    if (!window.confirm('¿Rotar el enlace nativo? El atajo de iOS anterior dejará de funcionar hasta que uses la URL nueva.')) return;
+    setNativeBusy(true);
+    setNativeError('');
+    try {
+      const res = await api.post('/reminders/native/rotate/');
+      setNativeInfo(res.data);
+      notify('Enlace nativo actualizado', 'success');
+    } catch (err) {
+      setNativeError(errorMessage(err));
+    } finally {
+      setNativeBusy(false);
+    }
+  };
+
+  const copyNativeUrl = async () => {
+    if (!nativeInfo?.url) return;
+    try {
+      await navigator.clipboard.writeText(nativeInfo.url);
+      notify('URL nativa copiada', 'success');
+    } catch {
+      notify('No se pudo copiar la URL; cópiala manualmente.', 'danger');
+    }
+  };
 
   useEffect(() => {
     if (!tgLink || tg.linked) return undefined;
@@ -155,15 +245,25 @@ export default function Reminders() {
   }, 45000);
 
   const openCreate = () => {
-    setForm({ ...emptyForm, due_date: new Date().toISOString().slice(0, 16) });
+    setForm({ ...emptyForm, due_date: nowLocalInput() });
     setError('');
     setModal(true);
   };
 
   const openEdit = (r) => {
     setForm({
-      id: r.id, title: r.title, message: r.message, due_date: r.due_date.slice(0, 16),
-      frequency: r.frequency, service: r.service || '', status: r.status,
+      id: r.id,
+      title: r.title,
+      message: r.message,
+      due_date: r.due_date.slice(0, 16),
+      reminder_type: r.reminder_type || 'general',
+      frequency: r.frequency,
+      interval_days: r.interval_days ? String(r.interval_days) : '',
+      service: r.service || '',
+      status: r.status,
+      notify_telegram: r.notify_telegram !== false,
+      notify_email: Boolean(r.notify_email),
+      notify_native: r.notify_native !== false,
     });
     setError('');
     setModal(true);
@@ -175,9 +275,25 @@ export default function Reminders() {
       setError('El título del recordatorio es obligatorio.');
       return;
     }
+    if (form.frequency === 'custom' && !(Number(form.interval_days) >= 1)) {
+      setError('Indica cada cuántos días se repite (mínimo 1).');
+      return;
+    }
     setSaving(true);
     try {
-      const payload = { ...form, service: form.service || null };
+      const payload = {
+        title: form.title.trim(),
+        message: form.message || '',
+        due_date: form.due_date,
+        reminder_type: form.reminder_type || 'general',
+        frequency: form.frequency,
+        interval_days: form.frequency === 'custom' ? Number(form.interval_days) : null,
+        service: form.service || null,
+        status: form.status,
+        notify_telegram: Boolean(form.notify_telegram),
+        notify_email: Boolean(form.notify_email),
+        notify_native: Boolean(form.notify_native),
+      };
       if (form.id) await api.patch(`/reminders/reminders/${form.id}/`, payload);
       else await api.post('/reminders/reminders/', payload);
       setModal(false);
@@ -317,6 +433,63 @@ export default function Reminders() {
         </div>
       </section>
 
+      <section className="lb-panel app-telegram" aria-labelledby="native-title">
+        <div className="app-telegram__main">
+          <span className={`tile ${nativeInfo?.enabled ? 'tile--mint' : 'tile--violet'}`} aria-hidden="true">
+            <Smartphone size={18} />
+          </span>
+          <div className="app-telegram__body">
+            <h2 id="native-title" className="list-row__title list-row__title--wrap">
+              <span>Notificaciones nativas (iOS Shortcut)</span>
+              <Badge tone={nativeInfo?.enabled ? 'emerald' : 'neutral'}>
+                {nativeInfo?.enabled ? 'Activadas' : 'Desactivadas'}
+              </Badge>
+            </h2>
+            <p className="app-sub">
+              Actívalas para generar tu URL segura y configúrala en un Atajo de iOS. Marca «Notificación
+              nativa» en cada recordatorio que quieras recibir también como notificación de la app.
+            </p>
+            {nativeInfo?.enabled && nativeInfo?.url && (
+              <div className="app-telegram__link">
+                <p className="app-telegram__hint">
+                  1. Atajo → «Obtener contenido de URL» (GET) con esta URL.{' '}
+                  2. «Repetir con cada elemento» en <code>reminders</code>.{' '}
+                  3. «Mostrar notificación» con <code>title</code> y <code>message</code>.{' '}
+                  4. Ejecuta el atajo con una automatización (por ejemplo, cada 5 o 15 minutos).
+                </p>
+                <p><code className="app-telegram__code" style={{ wordBreak: 'break-all' }}>{nativeInfo.url}</code></p>
+              </div>
+            )}
+            {nativeError && <p className="form-error" role="alert">{nativeError}</p>}
+          </div>
+        </div>
+        <div className="app-telegram__actions">
+          {nativeInfo?.enabled ? (
+            <>
+              <Button variant="ghost" size="sm" disabled={!nativeInfo?.url} onClick={copyNativeUrl}>
+                <Copy size={14} aria-hidden="true" /> Copiar URL
+              </Button>
+              <Button variant="ghost" size="sm" loading={nativeBusy} disabled={nativeBusy} onClick={rotateNative}>
+                <RefreshCw size={14} aria-hidden="true" /> Rotar enlace
+              </Button>
+              <Button variant="ghost" size="sm" disabled={nativeBusy} onClick={disableNative}>
+                <Unlink size={14} aria-hidden="true" /> Desactivar
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="primary"
+              size="sm"
+              loading={nativeBusy}
+              disabled={nativeBusy || !nativeInfo}
+              onClick={enableNative}
+            >
+              <Smartphone size={14} aria-hidden="true" /> Activar notificaciones nativas
+            </Button>
+          )}
+        </div>
+      </section>
+
       <Segmented
         ariaLabel="Filtrar recordatorios por estado"
         value={filter}
@@ -352,6 +525,7 @@ export default function Reminders() {
                   <div className="list-row__body">
                     <h2 className="list-row__title list-row__title--wrap">
                       <span>{r.title}</span>
+                      <Badge tone="sky">{TYPE_LABEL[r.reminder_type] || 'General'}</Badge>
                       {overdue && <Badge tone="rose">Vencido</Badge>}
                       {r.status === 'sent' && <Badge tone="emerald">Enviado</Badge>}
                       {r.status === 'dismissed' && <Badge tone="neutral">Descartado</Badge>}
@@ -365,7 +539,20 @@ export default function Reminders() {
                             day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
                           })}
                         </time>
+                        {`\u00A0· ${r.frequency === 'custom'
+                          ? `Cada ${r.interval_days} día${r.interval_days === 1 ? '' : 's'}`
+                          : (FREQ_LABEL[r.frequency] || r.frequency)}`}
                         {r.service_name ? `\u00A0· ${r.service_name}` : ''}
+                      </span>
+                    </p>
+                    <p className="list-row__meta" style={{ marginTop: '0.1rem' }}>
+                      <span className="list-row__meta__text">
+                        Avisos:{' '}
+                        {[
+                          r.notify_telegram ? 'Telegram' : null,
+                          r.notify_email ? 'Email' : null,
+                          r.notify_native ? 'Nativa iOS' : null,
+                        ].filter(Boolean).join(' · ') || 'Ninguno activado'}
                       </span>
                     </p>
                   </div>
@@ -451,17 +638,41 @@ export default function Reminders() {
             <Textarea rows={2} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} />
           </Field>
           <div className="form-grid form-grid--2">
+            <Field label="Tipo" className="app-field--full">
+              <Select
+                value={form.reminder_type}
+                onChange={(e) => setForm({ ...form, reminder_type: e.target.value })}
+              >
+                {Object.entries(TYPE_LABEL).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </Select>
+            </Field>
             <Field label="Cuándo" className="app-field--full">
               <Input type="datetime-local" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} required />
             </Field>
             <Field label="Frecuencia" className="app-field--full">
               <Select value={form.frequency} onChange={(e) => setForm({ ...form, frequency: e.target.value })}>
-                <option value="once">Una vez</option>
-                <option value="daily">Diario</option>
-                <option value="weekly">Semanal</option>
-                <option value="monthly">Mensual</option>
+                {Object.entries(FREQ_LABEL).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
               </Select>
             </Field>
+            {form.frequency === 'custom' && (
+              <Field label="Cada cuántos días" hint="Mínimo 1 día" className="app-field--full">
+                <Input
+                  type="number"
+                  min="1"
+                  max="3650"
+                  step="1"
+                  inputMode="numeric"
+                  value={form.interval_days}
+                  onChange={(e) => setForm({ ...form, interval_days: e.target.value })}
+                  placeholder="ej. 10"
+                  required
+                />
+              </Field>
+            )}
           </div>
           <Field label="Servicio" hint="Opcional">
             <Select value={form.service} onChange={(e) => setForm({ ...form, service: e.target.value })}>
@@ -469,6 +680,36 @@ export default function Reminders() {
               {services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </Select>
           </Field>
+          <div className="app-recurring-option">
+            <p className="section-label" style={{ margin: 0 }}>Notificaciones de este recordatorio</p>
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={Boolean(form.notify_telegram)}
+                onChange={(e) => setForm({ ...form, notify_telegram: e.target.checked })}
+              />
+              Telegram
+            </label>
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={Boolean(form.notify_email)}
+                onChange={(e) => setForm({ ...form, notify_email: e.target.checked })}
+              />
+              Email (Resend)
+            </label>
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={Boolean(form.notify_native)}
+                onChange={(e) => setForm({ ...form, notify_native: e.target.checked })}
+              />
+              Notificación nativa (iOS Shortcut)
+            </label>
+            <p className="app-field__hint">
+              Si el recordatorio se repite, al enviarse avanza solo a la próxima fecha.
+            </p>
+          </div>
           {error && <p className="form-error" role="alert">{error}</p>}
           <div className="app-modal__actions">
             <Button variant="ghost" onClick={() => setModal(false)}>Cancelar</Button>

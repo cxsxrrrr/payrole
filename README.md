@@ -93,7 +93,7 @@ cd frontend && npm run build        # verificación de compilación
 | Servicios | CRUD + ciclo de facturación + "Pagar ahora" (procesa pago, crea gasto, adelanta la fecha, marca recordatorios) |
 | Cambios | Control diario (12:00 Caracas): BCV dólar, BCV euro y Binance P2P USDT→Bs (venta). Captura sugerida (scrap BCV + P2P con filtro de anuncios), mediana P2P, gráfico 30 días e histórico con variaciones |
 | Pagos | Métodos de pago (tarjeta/PayPal) + pagos centralizados con procesamiento simulado |
-| Recordatorios | Auto-generados por servicios activos + CRUD + dismiss/snooze + envío por Telegram/email |
+| Recordatorios | Auto-generados por servicios activos (3 días antes) + CRUD + tipos (general, pago, servicio, ahorro, deuda) + frecuencia configurable (diario, semanal, quincenal, mensual, anual o cada N días) + dismiss/snooze + canales por recordatorio: Telegram, email y notificación nativa (Atajo de iOS) |
 | Ahorros | Metas de ahorro (PC, viaje, etc.) con abonos/retiros e historial + simulador de cuenta de ahorros con interés compuesto configurable |
 | Recurrentes | Ingresos recurrentes (nómina, alquiler, bono…) semanales, quincenales, mensuales o anuales que se registran solos en la cuenta y suman al saldo |
 | Gastos compartidos | Grupos con miembros, gastos repartidos en partes iguales / montos exactos / porcentajes / partes, saldos por miembro, sugerencias de liquidación, pagos entre miembros e **invitaciones a otras cuentas de Payrole** por correo: el invitado recibe una notificación en la campana y puede aceptar o rechazar; al aceptar se vincula como miembro y comparte el grupo (API `/api/splits/…` y `/api/splits/notifications/…`) |
@@ -131,14 +131,36 @@ cd frontend && npm run build        # verificación de compilación
 5. En la app: **Recordatorios → Recordatorios por Telegram → Conectar Telegram**.
    Abre el enlace en Telegram y pulsa **Iniciar** (o envía `/start CÓDIGO`). La app
    detecta la conexión automáticamente y muestra el chat enlazado.
-6. Cada recordatorio vencido se envía por Telegram al chat del dueño de la cuenta
-   (botones **Hecho** y **Posponer 1 día** dentro del mensaje). Si la cuenta no
-   tiene Telegram enlazado, se usa el respaldo por email de Resend. También puedes
-   probar con **Enviar prueba** o **Enviar** en cada recordatorio.
+6. Cada recordatorio vencido se envía por los canales activos en ese recordatorio
+   (Telegram, email y/o notificación nativa). El mensaje de Telegram incluye los
+   botones **Hecho** y **Posponer 1 día**. También puedes probar con **Enviar prueba**
+   o **Enviar** en cada recordatorio.
 
 Comandos del bot: `/start CÓDIGO`, `/estado`, `/desenlazar`, `/ayuda`. Un chat de
 Telegram solo puede estar enlazado a una cuenta a la vez y cada usuario solo
 recibe sus propios recordatorios.
+
+## Recordatorios: tipos, frecuencia y notificaciones nativas (iOS Shortcut)
+
+- Cada recordatorio tiene **tipo** (General, Pago, Servicio, Ahorro, Deuda/Cobro),
+  **frecuencia** (una vez, diario, semanal, quincenal, mensual, anual o
+  personalizada cada N días) y canales independientes: **Telegram**, **email
+  (Resend)** y **notificación nativa**. Al enviarse un recordatorio recurrente,
+  avanza automáticamente a la próxima fecha.
+- **Activar notificaciones nativas**: en la tarjeta *Notificaciones nativas (iOS
+  Shortcut)* pulsa **Activar notificaciones nativas**. Se genera una URL segura
+  con un token que puedes copiar o rotar; **Desactivar** invalida el token.
+- El Atajo de iOS debe hacer: 1) **Obtener contenido de URL** (GET) con esa URL;
+  2) **Repetir con cada elemento** sobre `reminders`; 3) **Mostrar notificación**
+  usando `title` y `message`; 4) ejecutarse con una automatización (por ejemplo,
+  cada 5 o 15 minutos).
+- La URL (`/api/reminders/native/pending/?token=...`) reclama los recordatorios
+  vencidos con notificación nativa activa y no los repite en la siguiente
+  consulta. Si además está activo Telegram/email, la notificación nativa se
+  conserva en cola aunque el otro canal se envíe primero.
+- Endpoints autenticados: `GET /api/reminders/native/settings/`,
+  `POST /api/reminders/native/enable/`, `POST /api/reminders/native/rotate/`,
+  `POST /api/reminders/native/disable/`.
 
 ## Ahorros
 

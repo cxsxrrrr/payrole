@@ -22,3 +22,15 @@ class ReminderSerializer(serializers.ModelSerializer):
         if service is not None and user is not None and service.user_id != user.id:
             raise serializers.ValidationError('Este servicio no te pertenece.')
         return service
+
+    def validate(self, attrs):
+        frequency = attrs.get('frequency', self.instance.frequency if self.instance else 'once')
+        interval = attrs.get('interval_days', self.instance.interval_days if self.instance else None)
+        if frequency == 'custom':
+            if not interval or interval < 1:
+                raise serializers.ValidationError({
+                    'interval_days': 'Indica cada cuántos días se repite (mínimo 1).',
+                })
+        else:
+            attrs['interval_days'] = None
+        return attrs

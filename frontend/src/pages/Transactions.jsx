@@ -5,7 +5,7 @@ import { Badge, Button, EmptyState, Field, Input, Modal, PanelLoader, Select, Te
 import { useToast } from '../components/toast-context';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import useDebouncedValue from '../hooks/useDebouncedValue';
-import { ArrowRightLeft, Plus, Search, Trash2, Pencil, Coins, Copy } from 'lucide-react';
+import { ArrowRightLeft, Plus, Search, Trash2, Pencil, Coins, Copy, Palette, Check, X } from 'lucide-react';
 
 function fmtAmount(v) {
   return Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -68,7 +68,11 @@ function nextRecurringPreview(dateStr, frequency) {
 }
 
 const PAGE_SIZE = 10;
-const CATEGORY_PALETTE = ['#92fcf8', '#1efc70', '#fcd800', '#fc0001', '#8b5cf6', '#ff8a3d'];
+const CATEGORY_PALETTE = ['#92fcf8', '#1efc70', '#fcd800', '#fc0001', '#8b5cf6', '#ff8a3d', '#3b82f6', '#ec4899'];
+
+function safeColor(color, fallback = CATEGORY_PALETTE[0]) {
+  return /^#[0-9a-fA-F]{6}$/.test(color || '') ? color.toLowerCase() : fallback;
+}
 
 export default function Transactions() {
   const notify = useToast();
@@ -94,9 +98,20 @@ export default function Transactions() {
   const [payError, setPayError] = useState('');
   const [catCreating, setCatCreating] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [newCategoryColor, setNewCategoryColor] = useState(CATEGORY_PALETTE[0]);
   const [catSaving, setCatSaving] = useState(false);
   const [catError, setCatError] = useState('');
+  const [catManagerOpen, setCatManagerOpen] = useState(false);
+  const [catTab, setCatTab] = useState('expense');
+  const [catNew, setCatNew] = useState({ name: '', color: CATEGORY_PALETTE[0] });
+  const [catNewSaving, setCatNewSaving] = useState(false);
+  const [catNewError, setCatNewError] = useState('');
+  const [catBusyId, setCatBusyId] = useState(null);
+  const [catEditingId, setCatEditingId] = useState(null);
+  const [catEditName, setCatEditName] = useState('');
+  const [catEditError, setCatEditError] = useState('');
 
+  const pendingColorRef = useRef(new Map());
   const forceNextRef = useRef(false);
   const reload = () => setReloadKey((k) => k + 1);
   const debouncedSearch = useDebouncedValue(search, 300);
@@ -149,6 +164,11 @@ export default function Transactions() {
     categories.find((c) => !c.transaction_type || c.transaction_type === type)?.id || ''
   );
 
+  const nextCategoryColor = (type) => {
+    const count = categories.filter((c) => c.transaction_type === type).length;
+    return CATEGORY_PALETTE[count % CATEGORY_PALETTE.length];
+  };
+
   // Accesos directos del dashboard/topbar: /transactions?nuevo=gasto|ingreso
   useEffect(() => {
     const nuevo = searchParams.get('nuevo');
@@ -170,6 +190,14 @@ export default function Transactions() {
     setSearchParams(next, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, accountsLoaded, categoriesLoaded, accounts, categories, setSearchParams]);
+
+  useEffect(() => {
+    if (searchParams.get('categorias') !== '1') return;
+    setCatManagerOpen(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('categorias');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   // Revalidación silenciosa en segundo plano
   useAutoRefresh(() => {
@@ -194,6 +222,7 @@ export default function Transactions() {
     setCatCreating(false);
     setCatError('');
     setNewCategoryName('');
+    setNewCategoryColor(nextCategoryColor(type));
     setModal('create');
   };
 
@@ -212,6 +241,7 @@ export default function Transactions() {
     setCatCreating(false);
     setCatError('');
     setNewCategoryName('');
+    setNewCategoryColor(nextCategoryColor(t.transaction_type));
     setModal('create');
   };
 
@@ -231,12 +261,14 @@ export default function Transactions() {
     setCatCreating(false);
     setCatError('');
     setNewCategoryName('');
+    setNewCategoryColor(nextCategoryColor(t.transaction_type));
     setModal('form');
   };
 
   const visibleCategories = categories.filter(
     (c) => !c.transaction_type || c.transaction_type === form.transaction_type
   );
+  const managerCategories = categories.filter((c) => c.transaction_type === catTab);
   const showCategoryCreate = catCreating || visibleCategories.length === 0;
 
   const changeTransactionType = (transactionType) => {
@@ -253,6 +285,8 @@ export default function Transactions() {
     });
   };
 
+  const sortCategories = (rows) => [...rows].sort((a, b) => a.name.localeCompare(b.name));
+
   const createCategory = async () => {
     const name = newCategoryName.trim();
     if (!name) {
@@ -262,22 +296,138 @@ export default function Transactions() {
     setCatSaving(true);
     setCatError('');
     try {
-      const sameTypeCount = categories.filter((c) => c.transaction_type === form.transaction_type).length;
       const res = await api.post('/transactions/categories/', {
         name,
         transaction_type: form.transaction_type,
-        color: CATEGORY_PALETTE[sameTypeCount % CATEGORY_PALETTE.length],
+        color: safeColor(newCategoryColor, nextCategoryColor(form.transaction_type)),
       });
       const created = res.data;
-      setCategories((prev) => [...prev, created]);
+      setCategories((prev) => sortCategories([...prev, created]));
       setForm((prev) => ({ ...prev, category: created.id }));
       setNewCategoryName('');
+      setNewCategoryColor(nextCategoryColor(form.transaction_type));
       setCatCreating(false);
       notify(`Categoría «${created.name}» creada`, 'success');
     } catch (err) {
       setCatError(errorMessage(err));
     } finally {
       setCatSaving(false);
+    }
+  };
+
+  const openCategoryManager = (type = 'expense') => {
+    setCatTab(type);
+    setCatNew({ name: '', color: nextCategoryColor(type) });
+    setCatNewError('');
+    setCatEditError('');
+    setCatEditingId(null);
+    setCatManagerOpen(true);
+  };
+
+  const createManagedCategory = async () => {
+    const name = catNew.name.trim();
+    if (!name) {
+      setCatNewError('Escribe un nombre para la categoría.');
+      return;
+    }
+    setCatNewSaving(true);
+    setCatNewError('');
+    try {
+      const res = await api.post('/transactions/categories/', {
+        name,
+        transaction_type: catTab,
+        color: safeColor(catNew.color, nextCategoryColor(catTab)),
+      });
+      setCategories((prev) => sortCategories([...prev, res.data]));
+      setCatNew({ name: '', color: nextCategoryColor(catTab) });
+      notify(`Categoría «${res.data.name}» creada`, 'success');
+    } catch (err) {
+      setCatNewError(errorMessage(err));
+    } finally {
+      setCatNewSaving(false);
+    }
+  };
+
+  const startEditCategory = (cat) => {
+    setCatEditingId(cat.id);
+    setCatEditName(cat.name);
+    setCatEditError('');
+  };
+
+  const cancelEditCategory = () => {
+    setCatEditingId(null);
+    setCatEditName('');
+    setCatEditError('');
+  };
+
+  const saveCategoryEdit = async (cat) => {
+    const name = catEditName.trim();
+    if (!name) {
+      setCatEditError('El nombre de la categoría es obligatorio.');
+      return;
+    }
+    setCatBusyId(cat.id);
+    setCatEditError('');
+    try {
+      const res = await api.patch(`/transactions/categories/${cat.id}/`, { name });
+      setCategories((prev) => sortCategories(prev.map((c) => (c.id === cat.id ? res.data : c))));
+      setCatEditingId(null);
+      setCatEditName('');
+      notify('Categoría actualizada', 'success');
+      reload();
+    } catch (err) {
+      setCatEditError(errorMessage(err));
+    } finally {
+      setCatBusyId(null);
+    }
+  };
+
+  const handleCategoryColorChange = (cat, color) => {
+    if (!pendingColorRef.current.has(cat.id)) {
+      pendingColorRef.current.set(cat.id, safeColor(cat.color));
+    }
+    setCategories((prev) => prev.map((c) => (c.id === cat.id ? { ...c, color } : c)));
+  };
+
+  const commitCategoryColor = async (catId, color) => {
+    const original = pendingColorRef.current.get(catId);
+    if (original === undefined) return;
+    pendingColorRef.current.delete(catId);
+    const next = safeColor(color, original);
+    if (next === original) return;
+    setCatBusyId(catId);
+    try {
+      const res = await api.patch(`/transactions/categories/${catId}/`, { color: next });
+      setCategories((prev) => prev.map((c) => (c.id === catId ? res.data : c)));
+      notify('Color de categoría actualizado', 'success');
+      reload();
+    } catch (err) {
+      setCategories((prev) => prev.map((c) => (c.id === catId ? { ...c, color: original } : c)));
+      notify(errorMessage(err), 'danger');
+    } finally {
+      setCatBusyId(null);
+    }
+  };
+
+  const deleteCategory = async (cat) => {
+    if (!window.confirm(`¿Eliminar la categoría «${cat.name}»? Las transacciones que la usan quedarán sin categoría.`)) return;
+    setCatBusyId(cat.id);
+    try {
+      await api.delete(`/transactions/categories/${cat.id}/`);
+      const remaining = categories.filter((c) => c.id !== cat.id);
+      setCategories(remaining);
+      setForm((prev) => {
+        if (String(prev.category) !== String(cat.id)) return prev;
+        const fallback = remaining.find((c) => !c.transaction_type || c.transaction_type === prev.transaction_type);
+        return { ...prev, category: fallback?.id || '' };
+      });
+      if (catEditingId === cat.id) cancelEditCategory();
+      notify('Categoría eliminada', 'success');
+      reload();
+    } catch (err) {
+      notify(errorMessage(err), 'danger');
+    } finally {
+      setCatBusyId(null);
     }
   };
 
@@ -373,6 +523,9 @@ export default function Transactions() {
           </p>
         </div>
         <div className="app-actions">
+          <Button variant="ghost" onClick={() => openCategoryManager('expense')}>
+            <Palette size={16} aria-hidden="true" /> Categorías
+          </Button>
           <Button variant="emerald" onClick={() => openCreate('income')}>
             <ArrowRightLeft size={16} aria-hidden="true" /> Ingreso
           </Button>
@@ -444,7 +597,18 @@ export default function Transactions() {
                       {new Date(t.date).toLocaleDateString('es-VE', { day: 'numeric', month: 'short' })}
                     </td>
                     <td className="cell-truncate" title={t.description}>{t.description}</td>
-                    <td className="cell-muted">{t.category_name || '—'}</td>
+                    <td className="cell-muted">
+                      {t.category_name ? (
+                        <span className="app-cat-label">
+                          <i
+                            className="app-cat-dot"
+                            style={{ background: safeColor(t.category_color, '#3b82f6') }}
+                            aria-hidden="true"
+                          />
+                          {t.category_name}
+                        </span>
+                      ) : '-'}
+                    </td>
                     <td className="cell-muted">{t.account_name || '—'}</td>
                     <td className="cell-num">
                       <span className={`amount-pill ${t.transaction_type === 'income' ? 'amount-pill--in' : 'amount-pill--out'}`}>
@@ -554,6 +718,7 @@ export default function Transactions() {
                 min="0.00000001"
                 value={form.amount}
                 onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                placeholder="0,00"
                 required
               />
             </Field>
@@ -600,6 +765,14 @@ export default function Transactions() {
               </div>
               {showCategoryCreate && (
                 <div className="app-cat-new">
+                  <input
+                    type="color"
+                    className="app-color-input"
+                    value={safeColor(newCategoryColor)}
+                    onChange={(e) => setNewCategoryColor(e.target.value)}
+                    aria-label="Color de la nueva categoría"
+                    title="Color de la categoría"
+                  />
                   <Input
                     value={newCategoryName}
                     onChange={(e) => setNewCategoryName(e.target.value)}
@@ -617,7 +790,7 @@ export default function Transactions() {
                 </div>
               )}
               {catError && <span className="form-error" role="alert">{catError}</span>}
-              <span className="app-field__hint">Obligatoria · pulsa + para crear una categoría</span>
+              <span className="app-field__hint">Obligatoria · pulsa + para crear una categoría o el botón Categorías para editarlas</span>
             </div>
           </div>
           {form.transaction_type === 'income' && !form.id && (
@@ -691,6 +864,7 @@ export default function Transactions() {
               max={payTx?.remaining}
               value={payForm.amount}
               onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })}
+              placeholder="0,00"
               required
             />
           </Field>
@@ -709,6 +883,168 @@ export default function Transactions() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={catManagerOpen}
+        onClose={() => {
+          setCatManagerOpen(false);
+          cancelEditCategory();
+          setCatNewError('');
+          pendingColorRef.current.clear();
+        }}
+        title="Categorías"
+        wide
+      >
+        <div className="app-cat-manager">
+          <p className="app-sub">
+            Edita nombres, elige el color de cada categoría para la gráfica del dashboard
+            o elimina las que ya no uses. Las transacciones existentes se conservan.
+          </p>
+          <Segmented
+            ariaLabel="Tipo de categorías a gestionar"
+            value={catTab}
+            onChange={(value) => {
+              setCatTab(value);
+              setCatNew({ name: '', color: nextCategoryColor(value) });
+              setCatNewError('');
+              cancelEditCategory();
+            }}
+            options={[
+              { value: 'expense', label: 'Egresos' },
+              { value: 'income', label: 'Ingresos' },
+            ]}
+          />
+          <div className="app-cat-manager__add">
+            <input
+              type="color"
+              className="app-color-input"
+              value={safeColor(catNew.color)}
+              onChange={(e) => setCatNew((prev) => ({ ...prev, color: e.target.value }))}
+              aria-label="Color de la nueva categoría"
+              title="Color de la nueva categoría"
+            />
+            <Input
+              value={catNew.name}
+              onChange={(e) => setCatNew((prev) => ({ ...prev, name: e.target.value }))}
+              placeholder={`Nueva categoría de ${catTab === 'income' ? 'ingreso' : 'egreso'}`}
+              aria-label="Nombre de la nueva categoría"
+              maxLength={100}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  createManagedCategory();
+                }
+              }}
+            />
+            <Button onClick={createManagedCategory} loading={catNewSaving}>Crear</Button>
+          </div>
+          <div className="app-cat-manager__palette" role="group" aria-label="Colores rápidos">
+            {CATEGORY_PALETTE.map((color) => (
+              <button
+                key={color}
+                type="button"
+                className={`app-color-swatch ${safeColor(catNew.color) === color ? 'is-active' : ''}`}
+                style={{ background: color }}
+                aria-label={`Usar color ${color}`}
+                title={color}
+                onClick={() => setCatNew((prev) => ({ ...prev, color }))}
+              />
+            ))}
+          </div>
+          {catNewError && <p className="form-error" role="alert">{catNewError}</p>}
+          <ul className="app-cat-manager__list">
+            {managerCategories.map((cat) => {
+              const editing = catEditingId === cat.id;
+              const busy = catBusyId === cat.id;
+              return (
+                <li key={cat.id} className="app-cat-manager__row">
+                  <input
+                    type="color"
+                    className="app-color-input"
+                    value={safeColor(cat.color)}
+                    onChange={(e) => handleCategoryColorChange(cat, e.target.value)}
+                    onBlur={(e) => commitCategoryColor(cat.id, e.target.value)}
+                    disabled={busy}
+                    aria-label={`Color de ${cat.name}`}
+                    title="Elegir color de la categoría"
+                  />
+                  {editing ? (
+                    <div className="app-cat-manager__edit">
+                      <Input
+                        value={catEditName}
+                        onChange={(e) => setCatEditName(e.target.value)}
+                        placeholder="Nombre de la categoría"
+                        aria-label={`Nuevo nombre para ${cat.name}`}
+                        maxLength={100}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            saveCategoryEdit(cat);
+                          }
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            cancelEditCategory();
+                          }
+                        }}
+                      />
+                      {catEditError && <span className="form-error" role="alert">{catEditError}</span>}
+                    </div>
+                  ) : (
+                    <span className="app-cat-manager__name">
+                      <i className="app-cat-dot" style={{ background: safeColor(cat.color) }} aria-hidden="true" />
+                      {cat.name}
+                    </span>
+                  )}
+                  <div className="app-cat-manager__actions">
+                    {editing ? (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="emerald"
+                          loading={busy}
+                          disabled={busy}
+                          onClick={() => saveCategoryEdit(cat)}
+                        >
+                          <Check size={14} aria-hidden="true" /> Guardar
+                        </Button>
+                        <Button size="sm" variant="ghost" disabled={busy} onClick={cancelEditCategory}>
+                          <X size={14} aria-hidden="true" /> Cancelar
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          disabled={busy}
+                          onClick={() => startEditCategory(cat)}
+                          aria-label={`Editar nombre de la categoría: ${cat.name}`}
+                          title="Editar nombre"
+                        >
+                          <Pencil size={15} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn--danger"
+                          disabled={busy}
+                          onClick={() => deleteCategory(cat)}
+                          aria-label={`Eliminar categoría: ${cat.name}`}
+                          title="Eliminar"
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+            {managerCategories.length === 0 && (
+              <li className="app-sub">Aún no hay categorías de este tipo.</li>
+            )}
+          </ul>
+        </div>
       </Modal>
     </div>
   );

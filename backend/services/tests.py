@@ -162,6 +162,92 @@ class ServiceAutoPayTests(APITestCase):
         self.assertEqual(service['account_currency'], 'USD')
         self.assertEqual(service['rate_source_display'], 'BCV Dólar')
 
+    def test_pay_in_bolivares_allows_usd_and_usdt_accounts(self):
+        usdt_account = Account.objects.create(
+            user=self.user, name='Binance USDT', account_type='crypto',
+            currency='USDT', balance=Decimal('100'),
+        )
+        rates = {'usd_bs': Decimal('800'), 'eur_bs': Decimal('930'), 'usdt_bs': Decimal('970')}
+
+        # Servicio USD pagado desde una cuenta USD: mantiene el monto en USD y
+        # registra el equivalente en Bs con la tasa elegida.
+        svc_usd = self._service(
+            name='USD directo', account=self.usd_account, pay_in_bolivares=True,
+            rate_source='bcv_usd', next_payment_date=self.today + timedelta(days=5),
+        )
+        charge = compute_service_charge(svc_usd, self.usd_account, rates)
+        self.assertEqual(charge['amount'], Decimal('10'))
+        self.assertEqual(charge['currency'], 'USD')
+        self.assertEqual(charge['rate'], Decimal('800'))
+        self.assertEqual(charge['bs_amount'], Decimal('8000.00'))
+
+        # Servicio USD pagado desde una cuenta USDT con tasa Binance: 10 * 970 / 970 = 10 USDT.
+        svc_usdt = self._service(
+            name='Binance USDT', account=usdt_account, pay_in_bolivares=True,
+            rate_source='binance', next_payment_date=self.today + timedelta(days=5),
+        )
+        self.assertEqual(resolve_service_account(svc_usdt), usdt_account)
+        charge = compute_service_charge(svc_usdt, usdt_account, rates)
+        self.assertEqual(charge['amount'], Decimal('10'))
+        self.assertEqual(charge['currency'], 'USDT')
+        self.assertEqual(charge['bs_amount'], Decimal('9700.00'))
+
+        # Si usa tasa BCV Dólar desde USDT, convierte los Bs a USDT con la tasa P2P:
+        # 10 * 800 = 8000 Bs; 8000 / 970 = 8.25 USDT.
+        svc_cross = self._service(
+            name='USDT BCV', account=usdt_account, pay_in_bolivares=True,
+            rate_source='bcv_usd', next_payment_date=self.today + timedelta(days=5),
+        )
+        charge = compute_service_charge(svc_cross, usdt_account, rates)
+        self.assertEqual(charge['amount'], Decimal('8.25'))
+        self.assertEqual(charge['currency'], 'USDT')
+
+        # Sin cuenta asignada usa la predeterminada si es compatible (USD/USDT/VES).
+        svc_default = self._service(
+            name='Default', account=None, pay_in_bolivares=True, rate_source='binance',
+            next_payment_date=self.today + timedelta(days=5),
+        )
+        self.assertEqual(resolve_service_account(svc_default), self.usd_account)
+
+    def test_auto_pay_in_bolivares_from_usdt_account_deducts_usdt(self):
+        usdt_account = Account.objects.create(
+            user=self.user, name='Binance USDT', account_type='crypto',
+            currency='USDT', balance=Decimal('100'),
+        )
+        svc = self._service(
+            name='Auto USDT', account=usdt_account, pay_in_bolivares=True,
+            rate_source='binance', next_payment_date=self.today,
+        )
+        charged = process_due_services(user=self.user)
+        self.assertEqual(charged, 1)
+        usdt_account.refresh_from_db()
+        self.assertEqual(usdt_account.balance, Decimal('90'))
+        payment = Payment.objects.get(service=svc)
+        self.assertEqual((payment.amount, payment.currency), (Decimal('10.00'), 'USDT'))
+        self.assertIn('Binance', payment.description)
+        tx = Transaction.objects.get(service_link=svc)
+        self.assertEqual((tx.amount, tx.account_id), (Decimal('10'), usdt_account.id))
+
+    def test_serializer_accepts_usd_and_usdt_accounts_when_paying_in_bolivares(self):
+        usdt_account = Account.objects.create(
+            user=self.user, name='Binance USDT', account_type='crypto',
+            currency='USDT', balance=Decimal('100'),
+        )
+        base = {
+            'name': 'Servicio Bs', 'amount': '10.00', 'currency': 'USD',
+            'billing_cycle': 'monthly', 'next_payment_date': self.today.isoformat(),
+            'rate_source': 'binance', 'auto_pay': True, 'pay_in_bolivares': True,
+        }
+        usd_ok = self.client.post(
+            reverse('service-list'), {**base, 'account': self.usd_account.id}, format='json',
+        )
+        self.assertEqual(usd_ok.status_code, 201, usd_ok.data)
+        usdt_ok = self.client.post(
+            reverse('service-list'), {**base, 'account': usdt_account.id}, format='json',
+        )
+        self.assertEqual(usdt_ok.status_code, 201, usdt_ok.data)
+        self.assertEqual(usdt_ok.data['account_currency'], 'USDT')
+
     def test_manual_pay_from_bolivar_account_converts_at_selected_rate(self):
         svc = self._service(
             account=self.ves_account, pay_in_bolivares=True, rate_source='binance',

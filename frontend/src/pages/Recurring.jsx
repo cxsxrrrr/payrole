@@ -463,7 +463,7 @@ export default function Recurring() {
                 inputMode="decimal"
                 value={form.amount}
                 onChange={(e) => setForm({ ...form, amount: e.target.value })}
-                placeholder="350.00"
+                placeholder="0,00"
                 required
               />
             </Field>

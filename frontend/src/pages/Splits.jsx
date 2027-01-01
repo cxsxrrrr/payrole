@@ -713,7 +713,7 @@ function ExpenseForm({ group, expense, onClose, onSave }) {
             min="0.01"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            placeholder="0.00"
+            placeholder="0,00"
             required
             inputMode="decimal"
           />
@@ -770,9 +770,9 @@ function ExpenseForm({ group, expense, onClose, onSave }) {
                   {m.name}
                   {m.is_self && <Badge tone="violet">Tú</Badge>}
                 </span>
-                <input
+                <Input
                   type="number"
-                  className="lb-input split-share-input"
+                  className="split-share-input"
                   step="any"
                   min="0"
                   value={values[m.id] ?? ''}
@@ -906,6 +906,7 @@ function RecurringExpenseEditForm({ group, recurring, onClose, onSave }) {
             inputMode="decimal"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
+            placeholder="0,00"
             required
           />
         </Field>
@@ -1035,7 +1036,7 @@ function SettlementForm({ group, prefill, accounts = [], onClose, onSave }) {
             min="0.01"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            placeholder="0.00"
+            placeholder="0,00"
             required
             inputMode="decimal"
           />

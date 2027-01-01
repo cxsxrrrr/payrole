@@ -89,6 +89,56 @@ class CategoryApiTests(APITestCase):
         self.assertIn('category', foreign.data)
 
 
+    def test_category_color_name_update_and_delete(self):
+        created = self.client.post(reverse('category-list'), {
+            'name': 'Transporte', 'transaction_type': 'expense', 'color': '#3b82f6',
+        }, format='json')
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertEqual(created.data['color'], '#3b82f6')
+        cat_id = created.data['id']
+
+        bad_color = self.client.patch(
+            reverse('category-detail', args=[cat_id]), {'color': 'rojo'}, format='json',
+        )
+        self.assertEqual(bad_color.status_code, 400)
+        self.assertIn('color', bad_color.data)
+
+        renamed = self.client.patch(reverse('category-detail', args=[cat_id]), {
+            'name': 'Transporte y gasolina', 'color': '#FF00AA',
+        }, format='json')
+        self.assertEqual(renamed.status_code, 200, renamed.data)
+        self.assertEqual(renamed.data['name'], 'Transporte y gasolina')
+        self.assertEqual(renamed.data['color'], '#ff00aa')
+
+        # Un gasto existente conserva la transacción pero queda sin categoría al eliminarla.
+        account = self.user.accounts.create(
+            name='Banco', account_type='bank', currency='USD', balance=100,
+        )
+        tx = self.client.post(reverse('transaction-list'), {
+            'transaction_type': 'expense', 'amount': '10.00', 'description': 'Gasolina',
+            'date': '2026-12-31T12:00:00Z', 'account': account.id,
+            'category': cat_id, 'status': 'completed',
+        }, format='json')
+        self.assertEqual(tx.status_code, 201, tx.data)
+        self.assertEqual(tx.data['category_color'], '#ff00aa')
+        deleted = self.client.delete(reverse('category-detail', args=[cat_id]))
+        self.assertEqual(deleted.status_code, 204)
+        tx_exists = self.client.get(reverse('transaction-list'), format='json')
+        self.assertEqual(tx_exists.data['count'], 1)
+        self.assertIsNone(tx_exists.data['results'][0]['category'])
+        # La categoría de otro usuario no se puede editar ni eliminar.
+        other = User.objects.create_user(username='otrocat', email='otrocat@test.com', password='S3gura#123')
+        other_cat = other.categories.create(name='Ajena', transaction_type='expense')
+        client = self.client_class()
+        client.force_authenticate(user=self.user)
+        self.assertEqual(client.patch(
+            reverse('category-detail', args=[other_cat.id]), {'name': 'Hack'}, format='json',
+        ).status_code, 404)
+        self.assertEqual(client.delete(
+            reverse('category-detail', args=[other_cat.id]),
+        ).status_code, 404)
+
+
 class RecurringIncomeTests(APITestCase):
     def setUp(self):
         from datetime import date

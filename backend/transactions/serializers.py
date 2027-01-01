@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal
 
 from django.db.models import Sum, F, Value, DecimalField, ExpressionWrapper
@@ -17,6 +18,12 @@ class CategorySerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError('El nombre de la categoría es obligatorio.')
         return value
+
+    def validate_color(self, value):
+        value = (value or '').strip()
+        if not re.fullmatch(r'#[0-9a-fA-F]{6}', value):
+            raise serializers.ValidationError('El color debe ser hexadecimal, por ejemplo #1efc70.')
+        return value.lower()
 
     def validate(self, attrs):
         request = self.context.get('request')
@@ -43,6 +50,7 @@ class PartialPaymentSerializer(serializers.ModelSerializer):
 
 class TransactionSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source='category.name', read_only=True)
+    category_color = serializers.CharField(source='category.color', read_only=True)
     account_name = serializers.CharField(source='account.name', read_only=True)
     paid_amount = serializers.SerializerMethodField()
     remaining = serializers.SerializerMethodField()

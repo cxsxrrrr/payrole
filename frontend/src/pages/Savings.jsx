@@ -669,6 +669,7 @@ export default function Savings() {
                   inputMode="decimal"
                   value={simForm.annual_rate}
                   onChange={(e) => setSimForm({ ...simForm, annual_rate: e.target.value })}
+                  placeholder="ej. 12"
                 />
               </Field>
               <Field label="Moneda">
@@ -687,6 +688,7 @@ export default function Savings() {
                   inputMode="decimal"
                   value={simForm.initial_amount}
                   onChange={(e) => setSimForm({ ...simForm, initial_amount: e.target.value })}
+                  placeholder="0,00"
                 />
               </Field>
               <Field label="Abono mensual">
@@ -697,6 +699,7 @@ export default function Savings() {
                   inputMode="decimal"
                   value={simForm.monthly_contribution}
                   onChange={(e) => setSimForm({ ...simForm, monthly_contribution: e.target.value })}
+                  placeholder="0,00"
                 />
               </Field>
               <Field label="Plazo (meses)" className="app-field--full">
@@ -708,6 +711,7 @@ export default function Savings() {
                   inputMode="numeric"
                   value={simForm.term_months}
                   onChange={(e) => setSimForm({ ...simForm, term_months: e.target.value })}
+                  placeholder="ej. 12"
                 />
               </Field>
             </div>
@@ -807,7 +811,7 @@ export default function Savings() {
                 inputMode="decimal"
                 value={goalForm.target_amount}
                 onChange={(e) => setGoalForm({ ...goalForm, target_amount: e.target.value })}
-                placeholder="1500.00"
+                placeholder="0,00"
                 required
               />
             </Field>
@@ -899,7 +903,7 @@ export default function Savings() {
                 inputMode="decimal"
                 value={moveForm.amount}
                 onChange={(e) => setMoveForm({ ...moveForm, amount: e.target.value })}
-                placeholder="100.00"
+                placeholder="0,00"
                 required
               />
             </Field>

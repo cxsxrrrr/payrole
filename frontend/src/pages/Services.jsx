@@ -24,6 +24,7 @@ const emptyForm = {
 };
 
 const VES_PAYABLE = ['USD', 'USDT', 'EUR'];
+const BOLIVARES_FUNDING = ['VES', 'USD', 'USDT'];
 const CYCLE_FACTOR = { daily: 30, weekly: 52 / 12, monthly: 1, yearly: 1 / 12, one_time: 0 };
 const RATE_LABEL = { bcv_usd: 'BCV Dólar', bcv_eur: 'BCV Euro', binance: 'Binance' };
 const PAGE_SIZE = 10;
@@ -83,8 +84,15 @@ export default function Services() {
   }, 45000);
 
   const compatibleAccounts = (currency, payInBolivares = false) => {
-    const target = currency === 'VES' || payInBolivares ? 'VES' : currency;
-    return accounts.filter((a) => a.is_active !== false && a.currency === target);
+    let rows;
+    if (currency === 'VES') {
+      rows = accounts.filter((a) => a.is_active !== false && a.currency === 'VES');
+    } else if (payInBolivares) {
+      rows = accounts.filter((a) => a.is_active !== false && BOLIVARES_FUNDING.includes(a.currency));
+    } else {
+      rows = accounts.filter((a) => a.is_active !== false && a.currency === currency);
+    }
+    return [...rows].sort((a, b) => Number(Boolean(b.is_default)) - Number(Boolean(a.is_default)));
   };
 
   const preferredCompatibleAccount = (currency, payInBolivares = false) => {
@@ -301,6 +309,9 @@ export default function Services() {
                       {s.pay_in_bolivares && s.currency !== 'VES' && (
                         <span>
                           Pago en Bs · tasa {s.rate_source_display || RATE_LABEL[s.rate_source] || 'BCV Dólar'}
+                          {s.account_currency && s.account_currency !== 'VES'
+                            ? ` · se cobra en ${s.account_currency}`
+                            : ''}
                         </span>
                       )}
                       <span>
@@ -386,11 +397,11 @@ export default function Services() {
             <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="ej. Netflix" required />
           </Field>
           <Field label="Descripción" hint="Opcional">
-            <Textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            <Textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="ej. Suscripción mensual" />
           </Field>
           <div className="form-grid form-grid--2">
             <Field label="Monto">
-              <Input type="number" step="0.01" min="0.01" inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
+              <Input type="number" step="0.01" min="0.01" inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="0,00" required />
             </Field>
             <Field label="Moneda">
               <Select value={form.currency} onChange={(e) => changeCurrency(e.target.value)}>
@@ -415,16 +426,24 @@ export default function Services() {
                 checked={Boolean(form.pay_in_bolivares)}
                 onChange={(e) => togglePayInBolivares(e.target.checked)}
               />
-              Pagar en bolívares (usar cuenta VES y convertir con tasa)
+              Pagar en bolívares (convertir con tasa; cuenta VES o USD/USDT)
             </label>
           )}
           <Field
             label="Cuenta para pagar"
             hint={accountsForCurrency.length
-              ? (form.pay_in_bolivares || form.currency === 'VES'
+              ? (form.currency === 'VES'
                 ? 'Se usará una cuenta en VES (bolívares).'
-                : `Se usará una cuenta en ${form.currency} para pagar directamente, sin convertir.`)
-              : `No tienes cuentas compatibles en ${form.currency === 'VES' || form.pay_in_bolivares ? 'VES' : form.currency}; créala en Cuentas.`}
+                : form.pay_in_bolivares
+                  ? 'Puedes usar una cuenta VES (resta bolívares) o USD/USDT (convierte tus dólares a bolívares con la tasa).'
+                  : `Se usará una cuenta en ${form.currency} para pagar directamente, sin convertir.`)
+              : `No tienes cuentas compatibles en ${
+                form.currency === 'VES'
+                  ? 'VES'
+                  : form.pay_in_bolivares
+                    ? 'VES, USD o USDT'
+                    : form.currency
+              }; créala en Cuentas.`}
           >
             <Select value={form.account} onChange={(e) => setForm({ ...form, account: e.target.value })}>
               <option value="">Sin asignar (usar predeterminada)</option>

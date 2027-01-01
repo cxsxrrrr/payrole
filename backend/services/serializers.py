@@ -46,12 +46,13 @@ class ServiceSerializer(serializers.ModelSerializer):
         if account is not None and not account.is_active:
             raise serializers.ValidationError({'account': 'La cuenta está inactiva.'})
         if account is not None and currency:
-            expected = 'VES' if pay_in_bolivares else currency
-            if account.currency != expected:
-                message = (
-                    'Para pagar en bolívares la cuenta debe estar en VES.'
-                    if pay_in_bolivares
-                    else f'La cuenta debe estar en {currency} para pagar este servicio directamente.'
-                )
-                raise serializers.ValidationError({'account': message})
+            if pay_in_bolivares and currency != 'VES':
+                if account.currency not in ('VES', 'USD', 'USDT'):
+                    raise serializers.ValidationError({
+                        'account': 'Para pagar en bolívares usa una cuenta en VES, USD o USDT.',
+                    })
+            elif account.currency != currency:
+                raise serializers.ValidationError({
+                    'account': f'La cuenta debe estar en {currency} para pagar este servicio directamente.',
+                })
         return attrs

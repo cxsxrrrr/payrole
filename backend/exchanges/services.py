@@ -1,6 +1,6 @@
 import os
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 import requests
 from django.core.cache import cache
@@ -8,7 +8,7 @@ from django.db import IntegrityError
 from django.db.models import OuterRef, Subquery
 from django.utils import timezone as dj_timezone
 
-from .models import CurrencyPair, ExchangeRate, DailyRate
+from .models import AccountConversion, CurrencyPair, ExchangeRate, DailyRate
 
 USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
 _SESSION = requests.Session()
@@ -355,6 +355,101 @@ def upsert_pair(name: str, source: str, auto_refresh: bool = False):
         defaults={'source': source, 'auto_refresh': auto_refresh},
     )
     return pair
+
+
+def create_account_conversion(
+    user, from_account, to_account, from_amount, to_amount=None, rate=None,
+    notes='', date=None,
+):
+    """Registra una conversión entre dos cuentas propias y mueve sus saldos."""
+    from django.db import transaction as db_transaction
+    from accounts.models import Account
+    from transactions.services import apply_delta
+
+    from_id = getattr(from_account, 'pk', from_account)
+    to_id = getattr(to_account, 'pk', to_account)
+    if from_id == to_id:
+        raise ValueError('Elige dos cuentas diferentes para convertir.')
+    try:
+        from_dec = Decimal(str(from_amount))
+    except (InvalidOperation, TypeError, ValueError):
+        raise ValueError('El monto a convertir debe ser un número válido.')
+    if from_dec <= 0:
+        raise ValueError('El monto a convertir debe ser mayor que cero.')
+    if rate in (None, ''):
+        rate_dec = None
+    else:
+        try:
+            rate_dec = Decimal(str(rate))
+        except (InvalidOperation, TypeError, ValueError):
+            raise ValueError('La tasa debe ser un número válido.')
+        if rate_dec <= 0:
+            raise ValueError('La tasa debe ser mayor que cero.')
+    if to_amount in (None, ''):
+        if rate_dec is None:
+            to_dec = from_dec
+        else:
+            to_dec = (from_dec * rate_dec).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    else:
+        try:
+            to_dec = Decimal(str(to_amount))
+        except (InvalidOperation, TypeError, ValueError):
+            raise ValueError('El monto recibido debe ser un número válido.')
+        if to_dec <= 0:
+            raise ValueError('El monto recibido debe ser mayor que cero.')
+    if rate_dec is None:
+        rate_dec = (to_dec / from_dec).quantize(Decimal('0.0000000001'), rounding=ROUND_HALF_UP)
+    if date in (None, ''):
+        date = dj_timezone.now()
+
+    with db_transaction.atomic():
+        accounts = {
+            acc.pk: acc
+            for acc in Account.objects.select_for_update().filter(
+                pk__in=[from_id, to_id], user=user,
+            )
+        }
+        if len(accounts) != 2:
+            raise ValueError('Una de las cuentas no existe o no te pertenece.')
+        from_acc = accounts[from_id]
+        to_acc = accounts[to_id]
+        if not from_acc.is_active or not to_acc.is_active:
+            raise ValueError('Las cuentas deben estar activas para convertir.')
+        conversion = AccountConversion.objects.create(
+            user=user,
+            from_account=from_acc,
+            to_account=to_acc,
+            from_amount=from_dec,
+            to_amount=to_dec,
+            rate=rate_dec,
+            notes=(notes or '').strip()[:255],
+            date=date,
+        )
+        apply_delta(from_acc, -from_dec)
+        apply_delta(to_acc, to_dec)
+    return conversion
+
+
+def delete_account_conversion(conversion):
+    """Elimina una conversión y devuelve los saldos a las cuentas."""
+    from django.db import transaction as db_transaction
+    from accounts.models import Account
+    from transactions.services import apply_delta
+
+    with db_transaction.atomic():
+        accounts = {
+            acc.pk: acc
+            for acc in Account.objects.select_for_update().filter(
+                pk__in=[conversion.from_account_id, conversion.to_account_id],
+            )
+        }
+        from_acc = accounts.get(conversion.from_account_id)
+        to_acc = accounts.get(conversion.to_account_id)
+        if from_acc is not None:
+            apply_delta(from_acc, conversion.from_amount)
+        if to_acc is not None:
+            apply_delta(to_acc, -conversion.to_amount)
+        conversion.delete()
 
 
 def resolve_rate(pair_name: str, amount: Decimal):

@@ -97,3 +97,33 @@ class ExchangeOperation(models.Model):
 
     def __str__(self):
         return f"{self.operation_type} {self.amount} {self.pair}"
+
+
+class AccountConversion(models.Model):
+    """Conversión/traspaso entre dos cuentas propias (ej. Facebank → Zinli,
+    Zinli → Binance). Mueve saldos sin contar como ingreso ni egreso."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='account_conversions'
+    )
+    from_account = models.ForeignKey(
+        'accounts.Account', on_delete=models.CASCADE, related_name='conversions_out'
+    )
+    to_account = models.ForeignKey(
+        'accounts.Account', on_delete=models.CASCADE, related_name='conversions_in'
+    )
+    from_amount = models.DecimalField(max_digits=18, decimal_places=8)
+    to_amount = models.DecimalField(max_digits=18, decimal_places=8)
+    rate = models.DecimalField(max_digits=30, decimal_places=10, default=1)
+    notes = models.CharField(max_length=255, blank=True)
+    date = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-date', '-id']
+        indexes = [
+            models.Index(fields=['user', '-date'], name='conv_user_date_idx'),
+        ]
+
+    def __str__(self):
+        return f"{self.from_amount} {self.from_account_id} -> {self.to_amount} {self.to_account_id}"

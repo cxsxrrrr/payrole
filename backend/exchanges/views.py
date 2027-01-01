@@ -1,4 +1,4 @@
-from rest_framework import viewsets, status
+from rest_framework import viewsets, status, mixins
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.decorators import action
@@ -7,14 +7,22 @@ from rest_framework.filters import SearchFilter, OrderingFilter
 from django.utils import timezone
 from decimal import Decimal
 
-from .models import CurrencyPair, ExchangeRate, ExchangeOperation, DailyRate
+from .models import CurrencyPair, ExchangeRate, ExchangeOperation, DailyRate, AccountConversion
 from .serializers import (
     CurrencyPairSerializer,
     ExchangeRateSerializer,
     ExchangeOperationSerializer,
     DailyRateSerializer,
+    AccountConversionSerializer,
 )
-from .services import build_board, upsert_pair, resolve_rate, suggest_daily_rates, capture_today_if_missing
+from .services import (
+    build_board,
+    upsert_pair,
+    resolve_rate,
+    suggest_daily_rates,
+    capture_today_if_missing,
+    delete_account_conversion,
+)
 
 
 class DailyRateViewSet(viewsets.ModelViewSet):
@@ -173,3 +181,20 @@ class ExchangeOperationViewSet(viewsets.ModelViewSet):
         op.status = 'completed'
         op.save(update_fields=['status'])
         return Response(self.get_serializer(op).data)
+
+
+class AccountConversionViewSet(
+    mixins.ListModelMixin, mixins.CreateModelMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet,
+):
+    serializer_class = AccountConversionSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return (
+            AccountConversion.objects.select_related('from_account', 'to_account')
+            .filter(user=self.request.user)
+            .order_by('-date', '-id')
+        )
+
+    def perform_destroy(self, instance):
+        delete_account_conversion(instance)

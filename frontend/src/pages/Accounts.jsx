@@ -244,10 +244,10 @@ export default function Accounts() {
           </div>
           <div className="form-grid form-grid--2">
             <Field label="Balance">
-              <Input type="number" step="any" value={form.balance} onChange={(e) => setForm({ ...form, balance: e.target.value })} required />
+              <Input type="number" step="any" value={form.balance} onChange={(e) => setForm({ ...form, balance: e.target.value })} placeholder="0,00" required />
             </Field>
-            <Field label="Proveedor" hint="Opcional (Visa, PayPal, Binance…)">
-              <Input value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })} placeholder="ej. Visa" maxLength={100} />
+            <Field label="Proveedor" hint="Opcional (Visa, PayPal, Facebank, Zinli, Binance…)">
+              <Input value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })} placeholder="ej. Visa, Facebank, Binance" maxLength={100} />
             </Field>
           </div>
           <div className="form-grid form-grid--2">

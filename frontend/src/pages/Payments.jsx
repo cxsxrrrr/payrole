@@ -249,10 +249,10 @@ export default function Payments() {
           </Field>
           <div className="form-grid form-grid--2">
             <Field label="Monto">
-              <Input type="number" step="0.01" min="0.01" inputMode="decimal" value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} required />
+              <Input type="number" step="0.01" min="0.01" inputMode="decimal" value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} placeholder="0,00" required />
             </Field>
             <Field label="Moneda">
-              <Input value={payForm.currency} readOnly disabled aria-label="Moneda de la cuenta seleccionada" />
+              <Input value={payForm.currency} readOnly disabled aria-label="Moneda de la cuenta seleccionada" placeholder="Moneda" />
             </Field>
           </div>
           <Field label="Descripción" hint="Opcional">

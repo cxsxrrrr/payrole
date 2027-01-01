@@ -108,6 +108,10 @@ export default function Dashboard() {
   const categoryPeriodLabel = selectedCatMonth ? selectedCatMonth.label : 'Todos';
   const categoryPanel = (
     <div className="lb-panel app-dash-category">
+      <div className="app-dash-category__head">
+        <span className="section-label">Colores de categorías</span>
+        <Link to="/transactions?categorias=1" className="lb-link">Editar colores</Link>
+      </div>
       {categoryMonths.length > 1 && (
         <div className="app-dash-category__filter">
           <Segmented

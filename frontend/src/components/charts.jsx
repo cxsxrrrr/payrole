@@ -277,7 +277,7 @@ const CATEGORY_COLORS = ['#92fcf8', '#1efc70', '#fcd800', '#fc0001', '#8b5cf6', 
 function categoryColor(row, index) {
   if (row.isOther) return '#8a8a85';
   const raw = (row.color || '').trim();
-  if (raw && raw.toUpperCase() !== '#3B82F6') return raw;
+  if (/^#[0-9a-fA-F]{6}$/.test(raw)) return raw;
   return CATEGORY_COLORS[index % CATEGORY_COLORS.length];
 }
 

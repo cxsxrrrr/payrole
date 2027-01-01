@@ -5,6 +5,7 @@ from .views import (
     ExchangeRateViewSet,
     ExchangeOperationViewSet,
     DailyRateViewSet,
+    AccountConversionViewSet,
 )
 
 router = DefaultRouter()
@@ -12,6 +13,7 @@ router.register(r'currency-pairs', CurrencyPairViewSet, basename='currency-pair'
 router.register(r'exchange-rates', ExchangeRateViewSet, basename='exchange-rate')
 router.register(r'exchange-operations', ExchangeOperationViewSet, basename='exchange-operation')
 router.register(r'daily-rates', DailyRateViewSet, basename='daily-rate')
+router.register(r'conversions', AccountConversionViewSet, basename='account-conversion')
 
 urlpatterns = [
     path('', include(router.urls)),

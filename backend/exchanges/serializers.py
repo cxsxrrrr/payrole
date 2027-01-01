@@ -1,7 +1,8 @@
 from decimal import Decimal
 
 from rest_framework import serializers
-from .models import CurrencyPair, ExchangeRate, ExchangeOperation, DailyRate
+from .models import CurrencyPair, ExchangeRate, ExchangeOperation, DailyRate, AccountConversion
+from .services import create_account_conversion
 
 
 class DailyRateSerializer(serializers.ModelSerializer):
@@ -75,3 +76,71 @@ class ExchangeOperationSerializer(serializers.ModelSerializer):
         if value is None or value <= 0:
             raise serializers.ValidationError('La tasa debe ser mayor que cero.')
         return value
+
+
+class AccountConversionSerializer(serializers.ModelSerializer):
+    from_account_name = serializers.CharField(source='from_account.name', read_only=True)
+    from_currency = serializers.CharField(source='from_account.currency', read_only=True)
+    to_account_name = serializers.CharField(source='to_account.name', read_only=True)
+    to_currency = serializers.CharField(source='to_account.currency', read_only=True)
+
+    class Meta:
+        model = AccountConversion
+        fields = [
+            'id', 'from_account', 'from_account_name', 'from_currency',
+            'to_account', 'to_account_name', 'to_currency',
+            'from_amount', 'to_amount', 'rate', 'notes', 'date', 'created_at',
+        ]
+        read_only_fields = ['created_at']
+        extra_kwargs = {
+            'to_amount': {'required': False, 'allow_null': True},
+            'rate': {'required': False, 'allow_null': True},
+        }
+
+    def validate_from_amount(self, value):
+        if value is None or value <= 0:
+            raise serializers.ValidationError('El monto a convertir debe ser mayor que cero.')
+        return value
+
+    def validate_to_amount(self, value):
+        if value is not None and value <= 0:
+            raise serializers.ValidationError('El monto recibido debe ser mayor que cero.')
+        return value
+
+    def validate_rate(self, value):
+        if value is not None and value <= 0:
+            raise serializers.ValidationError('La tasa debe ser mayor que cero.')
+        return value
+
+    def validate(self, attrs):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        from_account = attrs.get('from_account')
+        to_account = attrs.get('to_account')
+        if from_account is not None and to_account is not None and from_account.pk == to_account.pk:
+            raise serializers.ValidationError({'to_account': 'Elige una cuenta destino diferente.'})
+        for field, account in (('from_account', from_account), ('to_account', to_account)):
+            if account is None:
+                continue
+            if user is not None and account.user_id != user.id:
+                raise serializers.ValidationError({field: 'Esta cuenta no te pertenece.'})
+            if not account.is_active:
+                raise serializers.ValidationError({field: 'La cuenta está inactiva.'})
+        return attrs
+
+    def create(self, validated_data):
+        request = self.context.get('request')
+        user = request.user
+        try:
+            return create_account_conversion(
+                user=user,
+                from_account=validated_data.get('from_account'),
+                to_account=validated_data.get('to_account'),
+                from_amount=validated_data.get('from_amount'),
+                to_amount=validated_data.get('to_amount'),
+                rate=validated_data.get('rate'),
+                notes=validated_data.get('notes', ''),
+                date=validated_data.get('date'),
+            )
+        except ValueError as exc:
+            raise serializers.ValidationError({'detail': str(exc)})

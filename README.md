@@ -211,12 +211,37 @@ Módulo **Recurrentes** (`/recurring`, API `/api/transactions/recurring/`):
   (mensual/anual ajustado al fin de mes). Se procesan al abrir Dashboard o
   Servicios, por Celery (`run-due-services` cada hora) o con
   `python manage.py charge_services`.
-- Si el servicio es en USD/USDT/EUR y la cuenta de pago es **VES**, se elige la
-  tasa (`rate_source`): **BCV Dólar** (`usd_bs`), **BCV Euro** (`eur_bs`) o
-  **Binance** (`usdt_bs`). El monto del servicio se multiplica por esa tasa y se
-  resta en bolívares de la cuenta, registrando el pago y el egreso en VES.
+- Si el servicio es en USD/USDT/EUR y se marca **Pagar en bolívares**, se elige
+  la tasa (`rate_source`): **BCV Dólar** (`usd_bs`), **BCV Euro** (`eur_bs`) o
+  **Binance** (`usdt_bs`). Se aceptan cuentas en **VES, USD o USDT**: con una
+  cuenta VES se resta el monto convertido a bolívares; con una cuenta USD/USDT
+  se calculan los bolívares con la tasa elegida y se descuentan de la cuenta los
+  dólares/USDT equivalentes (según la tasa de la moneda de esa cuenta).
 - Cada servicio se puede pausar o desactivar el cobro automático para pagarlo
   manualmente con «Pagar ahora» (que también aplica la tasa seleccionada).
+
+## Conversiones entre cuentas (Facebank, Zinli, Binance…)
+
+- En **Cambios** se puede registrar una **conversión entre cuentas** propias
+  (por ejemplo Facebank → Zinli o Zinli → Binance). Se eligen cuenta origen,
+  cuenta destino, monto, tasa y monto recibido (editable para comisiones); las
+  cuentas pueden tener distinta moneda (USD, USDT, VES, EUR…).
+- Al guardar se descuenta el monto de la cuenta origen y se suma el recibido a
+  la destino, sin crear ingresos ni egresos en las gráficas. Al eliminar una
+  conversión se revierten ambos saldos.
+- API: `/api/exchanges/conversions/` (listar, crear y eliminar). Tasa por
+  defecto: 1 entre USD/USDT; con VES usa las tasas diarias (BCV/Binance).
+
+## Categorías editables y colores en la gráfica
+
+- En **Transacciones → Categorías** (o desde **Editar colores** en la gráfica de
+  egresos del dashboard) se pueden crear, renombrar, **cambiar el color** y
+  eliminar categorías de egreso e ingreso. Las transacciones existentes se
+  conservan sin categoría si se elimina una.
+- El color elegido se usa en el donut y la leyenda de **Egresos por categoría**
+  del dashboard; las filas de transacciones muestran un punto con su color.
+- API: `/api/transactions/categories/` (CRUD completo). `color` debe ser
+  hexadecimal `#RRGGBB`.
 
 ## Gastos compartidos recurrentes y avisos de deuda
 

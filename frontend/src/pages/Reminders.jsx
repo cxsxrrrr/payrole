@@ -635,7 +635,7 @@ export default function Reminders() {
             <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="ej. Pago de Netflix" required />
           </Field>
           <Field label="Mensaje" hint="Opcional">
-            <Textarea rows={2} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} />
+            <Textarea rows={2} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} placeholder="Detalles del recordatorio (opcional)" />
           </Field>
           <div className="form-grid form-grid--2">
             <Field label="Tipo" className="app-field--full">

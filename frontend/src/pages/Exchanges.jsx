@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import api, { errorMessage, getCached, isCanceled } from '../api/axios';
+import api, { errorMessage, getAllCached, getCached, isCanceled } from '../api/axios';
 import { RateLinesChart } from '../components/charts';
-import { Button, Field, Input, Modal, EmptyState, PanelLoader, Pager } from '../components/ui';
+import { Button, Field, Input, Modal, EmptyState, PanelLoader, Pager, Select } from '../components/ui';
 import { useToast } from '../components/toast-context';
 import useAutoRefresh from '../hooks/useAutoRefresh';
 import useReducedMotion from '../hooks/useReducedMotion';
-import { CalendarDays, Save, Landmark, RefreshCw, Pencil, Trash2, TrendingUp, TrendingDown, Minus } from 'lucide-react';
+import {
+  CalendarDays, Save, Landmark, RefreshCw, Pencil, Trash2, TrendingUp, TrendingDown,
+  Minus, ArrowRightLeft,
+} from 'lucide-react';
 
 const PAGE_SIZE = 10;
 
@@ -31,6 +34,24 @@ function Delta({ value }) {
 }
 
 const emptyForm = { usd_bs: '', eur_bs: '', usdt_bs: '', notes: '' };
+const emptyConversion = { from_account: '', to_account: '', from_amount: '', rate: '1', to_amount: '', notes: '' };
+
+function suggestedRate(fromCurrency, toCurrency, rates) {
+  if (!fromCurrency || !toCurrency) return '1';
+  if (fromCurrency === toCurrency) return '1';
+  const usdLike = new Set(['USD', 'USDT']);
+  if (usdLike.has(fromCurrency) && usdLike.has(toCurrency)) return '1';
+  const toVes = {
+    VES: 1,
+    USD: Number(rates?.usd_bs) || 0,
+    USDT: Number(rates?.usdt_bs) || 0,
+    EUR: Number(rates?.eur_bs) || 0,
+  };
+  const fromValue = toVes[fromCurrency];
+  const toValue = toVes[toCurrency];
+  if (!fromValue || !toValue) return '1';
+  return String(Number((fromValue / toValue).toFixed(6)));
+}
 
 export default function Exchanges() {
   const notify = useToast();
@@ -50,8 +71,42 @@ export default function Exchanges() {
   const [editSaving, setEditSaving] = useState(false);
   const [editFormOpen, setEditFormOpen] = useState(false);
   const [error, setError] = useState('');
+  const [accounts, setAccounts] = useState([]);
+  const [conversions, setConversions] = useState([]);
+  const [convCount, setConvCount] = useState(0);
+  const [convPage, setConvPage] = useState(1);
+  const [convForm, setConvForm] = useState(emptyConversion);
+  const [convSaving, setConvSaving] = useState(false);
+  const [convError, setConvError] = useState('');
+  const [convBusyId, setConvBusyId] = useState(null);
 
   const reqRef = useRef(0);
+  const convReqRef = useRef(0);
+
+  const loadAccounts = useCallback(
+    (force = false) => getAllCached('/accounts/accounts/', {}, { ttl: 60000, force })
+      .then((rows) => setAccounts(rows))
+      .catch(() => {}),
+    []
+  );
+
+  const loadConversions = useCallback(
+    (p = convPage, force = false) => {
+      const reqId = ++convReqRef.current;
+      return getCached('/exchanges/conversions/', { params: { page: p } }, { ttl: 10000, force })
+        .then((res) => {
+          if (reqId !== convReqRef.current) return;
+          setConversions(res.data.results || res.data);
+          setConvCount(res.data.count ?? res.data.length);
+        })
+        .catch((err) => {
+          if (reqId === convReqRef.current && !isCanceled(err)) {
+            notify(errorMessage(err), 'danger');
+          }
+        });
+    },
+    [convPage, notify]
+  );
 
   const load = useCallback(
     (force = false) => {
@@ -98,11 +153,201 @@ export default function Exchanges() {
   useEffect(() => {
     load();
     loadSuggest();
-  }, [load, loadSuggest]);
+    loadAccounts();
+  }, [load, loadSuggest, loadAccounts]);
+
+  useEffect(() => {
+    loadConversions();
+  }, [loadConversions]);
 
   useAutoRefresh(() => {
     load(true);
+    loadConversions(convPage, true);
+    loadAccounts(true);
   }, 45000);
+
+  const activeAccounts = useMemo(
+    () => accounts.filter((a) => a.is_active !== false),
+    [accounts]
+  );
+  const latestRates = useMemo(() => {
+    const row = rows[0] || suggest || {};
+    return {
+      usd_bs: Number(row.usd_bs) || 0,
+      eur_bs: Number(row.eur_bs) || 0,
+      usdt_bs: Number(row.usdt_bs) || 0,
+    };
+  }, [rows, suggest]);
+
+  useEffect(() => {
+    if (activeAccounts.length < 2) return;
+    setConvForm((prev) => {
+      if (prev.from_account && prev.to_account) return prev;
+      const from = activeAccounts.find((a) => /facebank/i.test(a.name))
+        || activeAccounts.find((a) => a.is_default)
+        || activeAccounts[0];
+      const to = activeAccounts.find((a) => a.id !== from.id && /zinli|binance/i.test(a.name))
+        || activeAccounts.find((a) => a.id !== from.id);
+      if (!from || !to) return prev;
+      const rate = suggestedRate(from.currency, to.currency, latestRates);
+      return { ...prev, from_account: String(from.id), to_account: String(to.id), rate };
+    });
+  }, [activeAccounts, latestRates]);
+
+  useEffect(() => {
+    const from = activeAccounts.find((a) => String(a.id) === String(convForm.from_account));
+    const to = activeAccounts.find((a) => String(a.id) === String(convForm.to_account));
+    if (!from || !to) return;
+    setConvForm((prev) => {
+      const rate = suggestedRate(from.currency, to.currency, latestRates);
+      const fromAmount = Number(prev.from_amount) || 0;
+      return {
+        ...prev,
+        rate,
+        to_amount: fromAmount > 0 ? String(Number((fromAmount * Number(rate)).toFixed(8))) : '',
+      };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [convForm.from_account, convForm.to_account, latestRates]);
+
+  const changeConvFrom = (value) => {
+    setConvForm((prev) => {
+      const from = activeAccounts.find((a) => String(a.id) === String(value));
+      let toId = prev.to_account;
+      if (String(toId) === String(value)) {
+        const alt = activeAccounts.find((a) => String(a.id) !== String(value));
+        toId = alt ? String(alt.id) : '';
+      }
+      const to = activeAccounts.find((a) => String(a.id) === String(toId));
+      const rate = suggestedRate(from?.currency, to?.currency, latestRates);
+      const fromAmount = Number(prev.from_amount) || 0;
+      return {
+        ...prev,
+        from_account: value,
+        to_account: toId,
+        rate,
+        to_amount: fromAmount > 0 ? String(Number((fromAmount * Number(rate)).toFixed(8))) : '',
+      };
+    });
+  };
+
+  const changeConvTo = (value) => {
+    setConvForm((prev) => {
+      const from = activeAccounts.find((a) => String(a.id) === String(prev.from_account));
+      const to = activeAccounts.find((a) => String(a.id) === String(value));
+      const rate = suggestedRate(from?.currency, to?.currency, latestRates);
+      const fromAmount = Number(prev.from_amount) || 0;
+      return {
+        ...prev,
+        to_account: value,
+        rate,
+        to_amount: fromAmount > 0 ? String(Number((fromAmount * Number(rate)).toFixed(8))) : '',
+      };
+    });
+  };
+
+  const changeConvFromAmount = (value) => {
+    setConvForm((prev) => {
+      const rate = Number(prev.rate) || 0;
+      const fromAmount = Number(value) || 0;
+      return {
+        ...prev,
+        from_amount: value,
+        to_amount: rate && fromAmount ? String(Number((fromAmount * rate).toFixed(8))) : '',
+      };
+    });
+  };
+
+  const changeConvRate = (value) => {
+    setConvForm((prev) => {
+      const rate = Number(value) || 0;
+      const fromAmount = Number(prev.from_amount) || 0;
+      return {
+        ...prev,
+        rate: value,
+        to_amount: rate && fromAmount ? String(Number((fromAmount * rate).toFixed(8))) : '',
+      };
+    });
+  };
+
+  const changeConvToAmount = (value) => {
+    setConvForm((prev) => {
+      const fromAmount = Number(prev.from_amount) || 0;
+      const toAmount = Number(value) || 0;
+      const rate = fromAmount > 0 && toAmount > 0
+        ? String(Number((toAmount / fromAmount).toFixed(8)))
+        : prev.rate;
+      return { ...prev, to_amount: value, rate };
+    });
+  };
+
+  const saveConversion = async (e) => {
+    e.preventDefault();
+    setConvError('');
+    if (!convForm.from_account || !convForm.to_account) {
+      setConvError('Selecciona la cuenta de origen y la de destino.');
+      return;
+    }
+    if (String(convForm.from_account) === String(convForm.to_account)) {
+      setConvError('Elige dos cuentas diferentes para convertir.');
+      return;
+    }
+    if (!(Number(convForm.from_amount) > 0)) {
+      setConvError('El monto a convertir debe ser mayor que cero.');
+      return;
+    }
+    if (!(Number(convForm.to_amount) > 0)) {
+      setConvError('El monto recibido debe ser mayor que cero.');
+      return;
+    }
+    if (!(Number(convForm.rate) > 0)) {
+      setConvError('La tasa debe ser mayor que cero.');
+      return;
+    }
+    setConvSaving(true);
+    try {
+      await api.post('/exchanges/conversions/', {
+        from_account: Number(convForm.from_account),
+        to_account: Number(convForm.to_account),
+        from_amount: convForm.from_amount,
+        to_amount: convForm.to_amount,
+        rate: convForm.rate,
+        notes: convForm.notes,
+      });
+      notify('Conversión registrada', 'success');
+      setConvForm((prev) => ({ ...prev, from_amount: '', to_amount: '', notes: '' }));
+      setConvPage(1);
+      loadConversions(1, true);
+      loadAccounts(true);
+    } catch (err) {
+      setConvError(errorMessage(err));
+    } finally {
+      setConvSaving(false);
+    }
+  };
+
+  const removeConversion = async (conv) => {
+    if (!window.confirm(`¿Eliminar la conversión de ${conv.from_account_name} a ${conv.to_account_name}? Se devolverán los saldos a las cuentas.`)) return;
+    setConvBusyId(conv.id);
+    try {
+      await api.delete(`/exchanges/conversions/${conv.id}/`);
+      notify('Conversión eliminada', 'success');
+      if (conversions.length === 1 && convPage > 1) {
+        setConvPage((p) => p - 1);
+      } else {
+        loadConversions(convPage, true);
+      }
+      loadAccounts(true);
+    } catch (err) {
+      notify(errorMessage(err), 'danger');
+    } finally {
+      setConvBusyId(null);
+    }
+  };
+
+  const fromAccount = activeAccounts.find((a) => String(a.id) === String(convForm.from_account));
+  const toAccount = activeAccounts.find((a) => String(a.id) === String(convForm.to_account));
+  const convPages = Math.max(1, Math.ceil(convCount / PAGE_SIZE));
 
   const existingToday = useMemo(
     () => rows.find((r) => r.date === new Date().toISOString().slice(0, 10)),
@@ -298,6 +543,187 @@ export default function Exchanges() {
         </form>
       </section>
 
+      <section className="lb-panel" aria-labelledby="conv-title">
+        <div className="card-head">
+          <div>
+            <h2 id="conv-title" className="inline-title">
+              <ArrowRightLeft size={19} aria-hidden="true" /> Conversión entre cuentas
+            </h2>
+            <p className="today-note">
+              Mueve saldos entre tus cuentas (ej. Facebank → Zinli, Zinli → Binance) sin contarlo
+              como ingreso ni egreso.
+            </p>
+          </div>
+        </div>
+        {activeAccounts.length < 2 ? (
+          <p className="app-sub">
+            Necesitas al menos dos cuentas activas en Cuentas para registrar conversiones.
+          </p>
+        ) : (
+          <form onSubmit={saveConversion}>
+            <div className="form-grid form-grid--2">
+              <Field
+                label="Desde (cuenta origen)"
+                hint={fromAccount ? `Saldo: ${fromAccount.currency} ${fmt(fromAccount.balance)}` : 'Elige la cuenta que entrega el dinero.'}
+              >
+                <Select
+                  value={convForm.from_account}
+                  onChange={(e) => changeConvFrom(e.target.value)}
+                  required
+                >
+                  <option value="">Selecciona una cuenta…</option>
+                  {activeAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({a.currency} · {fmt(a.balance)})
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field
+                label="Hacia (cuenta destino)"
+                hint={toAccount ? `Saldo: ${toAccount.currency} ${fmt(toAccount.balance)}` : 'Elige la cuenta que recibe el dinero.'}
+              >
+                <Select
+                  value={convForm.to_account}
+                  onChange={(e) => changeConvTo(e.target.value)}
+                  required
+                >
+                  <option value="">Selecciona una cuenta…</option>
+                  {activeAccounts
+                    .filter((a) => String(a.id) !== String(convForm.from_account))
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({a.currency} · {fmt(a.balance)})
+                      </option>
+                    ))}
+                </Select>
+              </Field>
+            </div>
+            <div className="form-grid form-grid--3">
+              <Field label="Monto a convertir">
+                <Input
+                  type="number"
+                  step="0.00000001"
+                  min="0.00000001"
+                  inputMode="decimal"
+                  value={convForm.from_amount}
+                  onChange={(e) => changeConvFromAmount(e.target.value)}
+                  placeholder="0,00"
+                  required
+                />
+              </Field>
+              <Field label="Tasa" hint="Editable (ej. 0,98 por comisión)">
+                <Input
+                  type="number"
+                  step="0.00000001"
+                  min="0.00000001"
+                  inputMode="decimal"
+                  value={convForm.rate}
+                  onChange={(e) => changeConvRate(e.target.value)}
+                  placeholder="1,00"
+                  required
+                />
+              </Field>
+              <Field label="Monto recibido" hint="Se calcula con la tasa; puedes ajustarlo">
+                <Input
+                  type="number"
+                  step="0.00000001"
+                  min="0.00000001"
+                  inputMode="decimal"
+                  value={convForm.to_amount}
+                  onChange={(e) => changeConvToAmount(e.target.value)}
+                  placeholder="0,00"
+                  required
+                />
+              </Field>
+            </div>
+            <div className="form-note-row">
+              <Field label="Notas" hint="Opcional">
+                <Input
+                  value={convForm.notes}
+                  onChange={(e) => setConvForm({ ...convForm, notes: e.target.value })}
+                  placeholder="ej. Facebank → Zinli, Zinli → Binance"
+                  maxLength={255}
+                />
+              </Field>
+              <Button type="submit" variant="dark" className="w-full" loading={convSaving}>
+                <ArrowRightLeft size={15} aria-hidden="true" /> Registrar conversión
+              </Button>
+            </div>
+            {convError && <p className="form-error" role="alert" style={{ marginTop: '0.9rem' }}>{convError}</p>}
+          </form>
+        )}
+      </section>
+
+      <section className="panel" aria-labelledby="conv-history-title">
+        <div className="panel__head">
+          <h2 id="conv-history-title">Historial de conversiones</h2>
+          <span className="section-label">{convCount} registros</span>
+        </div>
+        {conversions.length === 0 ? (
+          <EmptyState
+            icon={ArrowRightLeft}
+            title="Sin conversiones"
+            text="Registra tu primera conversión entre cuentas, por ejemplo Facebank → Zinli o Zinli → Binance."
+          />
+        ) : (
+          <>
+            <p className="table-hint">Desliza para ver más columnas →</p>
+            <div className="table-wrap">
+              <table className="table" style={{ minWidth: 640 }}>
+                <caption className="sr-only">Historial de conversiones entre cuentas</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Fecha</th>
+                    <th scope="col">Desde</th>
+                    <th scope="col">Hacia</th>
+                    <th scope="col" className="th-right">Tasa</th>
+                    <th scope="col">Notas</th>
+                    <th scope="col" className="th-right"><span className="sr-only">Acciones</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {conversions.map((conv) => (
+                    <tr key={conv.id}>
+                      <td className="cell-muted">
+                        {new Date(conv.date).toLocaleDateString('es-VE', { day: 'numeric', month: 'short', year: '2-digit' })}
+                      </td>
+                      <td>
+                        <b>{conv.from_account_name}</b>
+                        <span className="entity-card__note" style={{ display: 'block' }}>
+                          {fmt(conv.from_amount)} {conv.from_currency}
+                        </span>
+                      </td>
+                      <td>
+                        <b>{conv.to_account_name}</b>
+                        <span className="entity-card__note" style={{ display: 'block' }}>
+                          {fmt(conv.to_amount)} {conv.to_currency}
+                        </span>
+                      </td>
+                      <td className="cell-num">{fmt(conv.rate)}</td>
+                      <td className="cell-muted">{conv.notes || '-'}</td>
+                      <td className="cell-actions">
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn--danger"
+                          disabled={convBusyId === conv.id}
+                          onClick={() => removeConversion(conv)}
+                          aria-label={`Eliminar conversión de ${conv.from_account_name} a ${conv.to_account_name}`}
+                          title="Eliminar y revertir saldos"
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pager page={convPage} pages={convPages} count={convCount} onPage={setConvPage} itemLabel="conversiones" />
+          </>
+        )}
+      </section>
+
       <section className="lb-panel" aria-labelledby="evo-title">
         <div className="card-head">
           <h2 id="evo-title">Evolución (últimos 30 días)</h2>
@@ -398,17 +824,17 @@ export default function Exchanges() {
         <form onSubmit={(e) => { e.preventDefault(); saveEdit(); }} className="form-grid">
           <div className="form-grid form-grid--2">
             <Field label="BCV Dólar (Bs)">
-              <Input type="number" step="0.0001" min="0" value={editForm.usd_bs} onChange={(e) => setEditForm({ ...editForm, usd_bs: e.target.value })} />
+              <Input type="number" step="0.0001" min="0" placeholder="804,81" value={editForm.usd_bs} onChange={(e) => setEditForm({ ...editForm, usd_bs: e.target.value })} />
             </Field>
             <Field label="BCV Euro (Bs)">
-              <Input type="number" step="0.0001" min="0" value={editForm.eur_bs} onChange={(e) => setEditForm({ ...editForm, eur_bs: e.target.value })} />
+              <Input type="number" step="0.0001" min="0" placeholder="932,81" value={editForm.eur_bs} onChange={(e) => setEditForm({ ...editForm, eur_bs: e.target.value })} />
             </Field>
           </div>
           <Field label="P2P USDT (Bs)">
-            <Input type="number" step="0.0001" min="0" value={editForm.usdt_bs} onChange={(e) => setEditForm({ ...editForm, usdt_bs: e.target.value })} />
+            <Input type="number" step="0.0001" min="0" placeholder="973,00" value={editForm.usdt_bs} onChange={(e) => setEditForm({ ...editForm, usdt_bs: e.target.value })} />
           </Field>
           <Field label="Notas">
-            <Input value={editForm.notes} onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} />
+            <Input value={editForm.notes} onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} placeholder="ej. tasa ajustada" />
           </Field>
           {error && <p className="form-error" role="alert">{error}</p>}
           <div className="app-modal__actions">
